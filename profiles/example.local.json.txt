@@ -1,0 +1,6 @@
+Свой профиль: скопируйте github.json в profiles/<имя>.local.json, заполните поля и соберите:
+  npm run build -- --profile <имя>
+Файлы *.local.json не попадают в репозиторий (.gitignore).
+Поля: name, baseUrl, model, sshHosts [{"alias":"srv1","host":"10.0.0.5"}], sshUser, sshKey,
+publisher, defaultMode (safe | ask_all | full), networkHint.
+В строках раскрываются %USERPROFILE% и %LOCALAPPDATA% (обратный слэш в JSON удваивается).

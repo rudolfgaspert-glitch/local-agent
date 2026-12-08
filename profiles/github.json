@@ -1,0 +1,1 @@
+{ "name": "github", "baseUrl": "", "model": "", "sshHosts": [], "winHosts": [], "sshUser": "root", "sshKey": "", "publisher": "Local Agent", "defaultMode": "safe", "networkHint": "", "skillDirs": ["%USERPROFILE%\\.claude\\skills"] }

@@ -1,0 +1,5 @@
+{
+  "main": "dist/gui.cjs",
+  "output": "dist/local-agent.exe",
+  "disableExperimentalSEAWarning": true
+}

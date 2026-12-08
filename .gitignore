@@ -1,0 +1,4 @@
+node_modules
+dist
+profiles/*.local.json
+scan_result.txt

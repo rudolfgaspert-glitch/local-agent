@@ -1,0 +1,17 @@
+{
+  "name": "local-agent",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "local-agent": "src/index.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "build:github": "node build.mjs --profile github",
+    "check:i18n": "node src/i18n/check.mjs"
+  }
+}

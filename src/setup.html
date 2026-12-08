@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="__LANG_CODE__">
+<head>
+<meta charset="utf-8">
+<title>__APP_TITLE__</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#14161a; --panel:#1c1f26; --line:#2b303a; --text:#e3e6eb; --dim:#8a919e; --acc:#4c8dff; --ok:#3ecf6e; --bad:#ef5350; --warn:#e8b13a; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
+  .card { width: 520px; max-width: 94vw; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; }
+  h1 { font-size: 20px; margin: 0 0 14px; }
+  .dir { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: 13px Consolas, monospace; word-break: break-all; margin: 4px 0 14px; }
+  .lbl { color: var(--dim); font-size: 12.5px; }
+  label.chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; cursor: pointer; }
+  .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+  button { background: #2a3140; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 18px; font: inherit; cursor: pointer; }
+  button:hover { background: #343c4f; }
+  button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  button.danger { background: #8c2f2d; border-color: #8c2f2d; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  #msg { margin-top: 14px; min-height: 20px; }
+  #msg.err { color: var(--bad); }
+  #msg.ok { color: var(--ok); }
+  #msg.warn { color: var(--warn); }
+  .hide { display: none; }
+  .fld { margin: 10px 0; }
+  .fld > span { display: block; color: var(--dim); font-size: 12.5px; margin-bottom: 3px; }
+  .fld textarea, .fld select { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  .fld textarea { resize: vertical; }
+  h3.sec { margin: 14px 0 4px; font-size: 13px; }
+  .hint { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1 id="title">Local Agent</h1>
+  <div id="installBox" class="hide">
+    <div class="lbl" data-i18n="setup.installDir">Папка установки</div>
+    <div class="dir" id="dir1"></div>
+    <label class="chk"><input type="checkbox" id="optDesktop" checked> <span data-i18n="setup.optDesktop">Ярлык на рабочем столе</span></label>
+    <label class="chk"><input type="checkbox" id="optStart" checked> <span data-i18n="setup.optStart">Ярлык в меню Пуск</span></label>
+    <label class="chk"><input type="checkbox" id="optLaunch" checked> <span data-i18n="setup.optLaunch">Запустить после установки</span></label>
+  </div>
+  <div id="uninstallBox" class="hide">
+    <div class="lbl" data-i18n="setup.appDir">Папка программы</div>
+    <div class="dir" id="dir2"></div>
+    <label class="chk"><input type="checkbox" id="optPurge"> <span data-i18n="setup.optPurge">Удалить также чаты, настройки, память и ключ</span></label>
+  </div>
+  <h3 class="sec" data-i18n="setup.language">Язык</h3>
+  <div class="fld">
+    <select id="lang">
+      <option value="ru">Русский</option>
+      <option value="de">Deutsch</option>
+      <option value="en">English</option>
+      <option value="zh">中文</option>
+    </select>
+  </div>
+  <div id="msg"></div>
+  <div class="row">
+    <button id="retry" class="hide" data-i18n="setup.retry">Повторить</button>
+    <button id="go" class="primary" data-i18n="setup.install">Установить</button>
+    <button id="close" class="hide" data-i18n="setup.finish">Готово</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var info = null;
+  var finished = false;
+
+  // Строки интерфейса: словарь T подставляет сервер (__I18N__) для языка из настроек или выбора в мастере.
+  var T = __I18N__;
+  var currentLang = '__LANG_CODE__';
+  function I(key, vars) {
+    var v = T[key];
+    if (v == null) return key;
+    return String(v).replace(/\{(\w+)\}/g, function (m, name) { return vars && vars[name] != null ? String(vars[name]) : m; });
+  }
+  // Перерисовать статические подписи на выбранный язык.
+  function applyLabels() {
+    document.documentElement.lang = currentLang;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (el) {
+      el.textContent = I(el.getAttribute('data-i18n'));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-ph]'), function (el) {
+      el.placeholder = I(el.getAttribute('data-i18n-ph'));
+    });
+    if (info) paintInfo(info);
+  }
+  // Сменить язык: словарь берётся с сервера.
+  function applyLang(code) {
+    return fetch('/api/i18n?lang=' + encodeURIComponent(code)).then(function (r) { return r.json(); }).then(function (dict) {
+      T = dict;
+      currentLang = code;
+      applyLabels();
+    }).catch(function () {});
+  }
+
+  function msg(text, cls) {
+    $('msg').textContent = text || '';
+    $('msg').className = cls || '';
+  }
+
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); });
+  }
+
+  function closeWindow() {
+    post('/api/exit').then(function () { window.close(); }, function () { window.close(); });
+  }
+
+  // Подписи окна под текущий режим (установка/удаление) и выбранный язык.
+  function paintInfo(d) {
+    var isInstall = d.mode === 'install';
+    $('installBox').className = isInstall ? '' : 'hide';
+    $('uninstallBox').className = isInstall ? 'hide' : '';
+    $('dir1').textContent = d.installDir;
+    $('dir2').textContent = d.installDir;
+    $('title').textContent = isInstall ? I('setup.installTitle', { version: d.version }) : I('setup.uninstallTitle');
+    document.title = isInstall ? I('setup.installDocTitle') : I('setup.uninstallDocTitle');
+    $('go').textContent = isInstall ? I('setup.install') : I('setup.uninstall');
+    $('go').className = isInstall ? 'primary' : 'danger';
+  }
+
+  function load() {
+    return fetch('/api/info').then(function (r) { return r.json(); }).then(function (d) {
+      info = d;
+      paintInfo(d);
+      if (!finished) {
+        if (d.running) {
+          msg(I('setup.closeItFirst'), 'warn');
+          $('retry').className = '';
+          $('go').disabled = true;
+        } else {
+          if ($('msg').className === 'warn') msg('');
+          $('retry').className = 'hide';
+          $('go').disabled = !d.canInstall && d.mode === 'install';
+          if (!d.canInstall && d.mode === 'install') msg(I('setup.exeOnlyInstall'), 'err');
+        }
+      }
+    });
+  }
+
+  // Смена языка в мастере: перерисовать окно и сохранить язык в settings.json.
+  $('lang').onchange = function () {
+    applyLang($('lang').value).then(function () {
+      return post('/api/prompt', { language: $('lang').value }).catch(function () {});
+    });
+  };
+
+  $('retry').onclick = function () { load().catch(function () {}); };
+
+  $('go').onclick = function () {
+    if (!info) return;
+    $('go').disabled = true;
+    var isInstall = info.mode === 'install';
+    msg(isInstall ? I('setup.installing') : I('setup.uninstalling'));
+    var body = isInstall
+      ? { desktop: $('optDesktop').checked, startMenu: $('optStart').checked, launch: $('optLaunch').checked }
+      : { purge: $('optPurge').checked };
+    post(isInstall ? '/api/install' : '/api/uninstall', body).then(function (r) {
+      if (r.status === 200) {
+        finished = true;
+        msg(isInstall ? I('setup.installed') : I('setup.uninstalled'), 'ok');
+        $('go').className = 'hide';
+        $('retry').className = 'hide';
+        $('close').className = '';
+        $('installBox').className = 'hide';
+        $('uninstallBox').className = 'hide';
+        $('title').textContent = isInstall ? I('setup.doneTitle') : I('setup.uninstallDoneTitle');
+      } else if (r.data && r.data.error === 'running') {
+        msg(I('setup.closeItFirst'), 'warn');
+        $('retry').className = '';
+      } else {
+        msg(I('ui.error') + ' ' + ((r.data && r.data.error) || r.status), 'err');
+        $('go').disabled = false;
+      }
+    }).catch(function (e) {
+      msg(I('ui.error') + ' ' + e.message, 'err');
+      $('go').disabled = false;
+    });
+  };
+
+  $('close').onclick = closeWindow;
+
+  $('lang').value = currentLang;
+  applyLabels();
+  load().catch(function () { msg(I('setup.noLink'), 'err'); });
+  setInterval(function () { if (!finished) fetch('/api/info').catch(function () {}); }, 4000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1567 @@
+<!doctype html>
+<html lang="__LANG_CODE__">
+<head>
+<meta charset="utf-8">
+<title>__APP_TITLE__</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABK0lEQVR42mNgQALS+lUO0vpV66X1q95L61f9pzJ+DzXbgQEdSOtXCUjrV82ngaW4MMguAWQH0NNyuCOQg/3/AGEHBmi8DJQD1jPQKMERnTAZBtByMMbrgN7pe/8fO33v/6qNZ/9r2jTR1wEgy5HB46fv/ruFTaafA0A+RwcfP32nuiNwOgAU7LhAYe0a2jsAFOdXbjzD6QhQFNE8ERIKCZAczR0AwrOXHMXpCFBaoSSHEF0OgOIdFwBFFc0dAMJJBUvAOQEbAMkNbwcMaBQMaCIcsGxISkEUkjwbL8YXQhQVxYQcSUwdQlFlVN+15T+xYMe+q9SvjmnqAGIaJCAxXOUCxVFALAY5AhQSIMdiwyA5C89uvIlwwBulA94sH9iOyYB3zQZF53Qgu+cAHKw6bf8EI4sAAAAASUVORK5CYII="><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#14161a; --panel:#1c1f26; --line:#2b303a; --text:#e3e6eb; --dim:#8a919e; --acc:#4c8dff; --ok:#3ecf6e; --bad:#ef5350; --warn:#e8b13a; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .model { font-weight: 600; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); margin-right: 6px; vertical-align: middle; }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  header .cwd { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 260px; }
+  header .cwd input { flex: 1; }
+  select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  input[type=text], textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  button { background: #2a3140; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #343c4f; }
+  button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+  button.danger { background: #8c2f2d; border-color: #8c2f2d; }
+  button:disabled { opacity: .45; cursor: default; }
+  label.sw { display: flex; gap: 6px; align-items: center; cursor: pointer; color: var(--dim); }
+  #wrap { flex: 1; display: flex; min-height: 0; }
+  #side { width: 220px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+  #side #newChat { width: 100%; }
+  #chatList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .chatItem { position: relative; padding: 6px 24px 6px 8px; border-radius: 6px; cursor: pointer; }
+  .chatItem:hover { background: #262b36; }
+  .chatItem.cur { background: #25406f; }
+  .chatItem .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chatItem .d { color: var(--dim); font-size: 11.5px; }
+  .chatItem .x { display: none; position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; line-height: 16px; padding: 0; text-align: center; font-size: 14px; }
+  .chatItem:hover .x { display: block; }
+  #jobsBox { border-top: 1px solid var(--line); padding-top: 6px; max-height: 40%; overflow-y: auto; }
+  #jobsBox .jh { color: var(--dim); font-size: 12px; margin-bottom: 4px; }
+  .job { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; margin-bottom: 4px; font-size: 12px; cursor: pointer; }
+  .job .jt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: Consolas, "Cascadia Mono", monospace; }
+  .job .js { display: flex; justify-content: space-between; align-items: center; color: var(--dim); }
+  .job .js button { padding: 0 6px; font-size: 11px; }
+  .job.running .st { color: var(--warn); } .job.done .st { color: var(--ok); } .job.failed .st { color: var(--bad); }
+  .job .jl { display: none; margin-top: 4px; white-space: pre-wrap; word-break: break-all; font: 11px/1.35 Consolas, "Cascadia Mono", monospace; max-height: 160px; overflow-y: auto; }
+  .job.open .jl { display: block; }
+  .wk { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; margin-bottom: 4px; font-size: 12px; cursor: pointer; }
+  .wk:hover { background: #262b36; }
+  .wk .wt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wk .wm { color: var(--dim); font-size: 11px; }
+  .badge { display: inline-block; border-radius: 8px; padding: 0 6px; font-size: 11px; background: #333a48; color: var(--text); }
+  .badge.running { background: #6b5a1d; } .badge.waiting { background: #7a4a1d; } .badge.done { background: #1f5a38; } .badge.failed { background: #7a2a28; }
+  .mi { border: 1px solid var(--warn); border-radius: 6px; padding: 4px 6px; margin-bottom: 4px; font-size: 12px; background: #2a2412; }
+  .mi .mw { font: 11.5px Consolas, "Cascadia Mono", monospace; word-break: break-all; max-height: 60px; overflow: hidden; }
+  .mi .row { display: flex; gap: 6px; margin-top: 4px; }
+  .mi button { padding: 0 8px; font-size: 11px; }
+  #newWorkerBtn { width: 100%; }
+  .modalBack { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 60; align-items: center; justify-content: center; }
+  .modalBack.open { display: flex; }
+  .modalBox { width: 720px; max-width: 94vw; max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+  .modalBox h2 { margin: 0; font-size: 16px; }
+  .modalBox input[type=text], .modalBox textarea, .modalBox select { width: 100%; }
+  .modalBox .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .modalBox .fl { color: var(--dim); font-size: 12.5px; margin-bottom: 2px; }
+  #wvMsgs { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
+  #wvMsgs .msg { max-width: 100%; }
+  #wvMsgs .tc { color: var(--dim); font: 12px Consolas, "Cascadia Mono", monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: #181b21; }
+  .modalBox details pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.4 Consolas, "Cascadia Mono", monospace; max-height: 200px; overflow-y: auto; }
+  #banner { display: none; background: #8c2f2d; color: #fff; padding: 6px 12px; text-align: center; }
+  #main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #feed { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 860px; padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+  .msg.user { align-self: flex-end; background: #25406f; }
+  .msg .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .msg .pics img { max-width: 260px; max-height: 200px; border-radius: 6px; cursor: zoom-in; }
+  #thumbs { display: none; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  #thumbs .th { position: relative; }
+  #thumbs .th img { height: 56px; border-radius: 6px; border: 1px solid var(--line); display: block; }
+  #thumbs .th button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; line-height: 18px; border-radius: 10px; font-size: 13px; }
+  body.dropping #feed { outline: 2px dashed #4a7bd0; outline-offset: -6px; }
+  .msg.agent { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
+  .msg.err { align-self: flex-start; background: #3a1f1f; border: 1px solid #6b2b2b; color: #ffb4b0; }
+  .msg.report { align-self: flex-start; background: #2a2f1f; border: 1px solid #5b6b2b; }
+  .msg.report .rl { color: var(--dim); font-size: 11.5px; margin-bottom: 2px; }
+  .msg.info { align-self: center; color: var(--dim); background: none; }
+  pre.code { position: relative; margin: 6px 0; padding: 10px 12px; background: #0e1013; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; }
+  pre.code button { position: absolute; top: 4px; right: 4px; padding: 2px 8px; font-size: 12px; }
+  .think { align-self: flex-start; max-width: 860px; color: var(--dim); font-size: 12.5px; }
+  .md-table { border-collapse: collapse; margin: 6px 0; }
+  .md-table th, .md-table td { border: 1px solid #333; padding: 4px 8px; text-align: left; }
+  .md-table th { background: #22262e; }
+  .msg.live { white-space: pre-wrap; }
+  .tool { align-self: flex-start; max-width: 860px; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: #181b21; }
+  .tool .head { padding: 5px 10px; cursor: pointer; color: var(--dim); font: 13px Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-all; }
+  .tool .head:hover { color: var(--text); }
+  .tool .body { display: none; padding: 6px 10px 8px; border-top: 1px solid var(--line); font: 12.5px/1.4 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-all; }
+  .tool.open .body { display: block; }
+  .approve { align-self: flex-start; max-width: 860px; width: 100%; border: 1px solid var(--warn); border-radius: 6px; background: #2a2412; padding: 10px 12px; }
+  .approve .what { font: 13px Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-all; margin: 6px 0 10px; }
+  .approve .row { display: flex; gap: 8px; }
+  .approve.done { opacity: .6; }
+  .ask .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .ask .free { display: flex; gap: 8px; }
+  .ask .free input { flex: 1; }
+  #plan { position: relative; display: none; margin-bottom: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #181b21; font-size: 13px; max-height: 160px; overflow-y: auto; }
+  #plan.collapsed .pi { display: none; }
+  .xbtn { background: none; border: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
+  .xbtn:hover { color: var(--bad); }
+  #plan .xbtn { position: absolute; top: 2px; right: 4px; }
+  .wk .wt { padding-right: 16px; }
+  .wk { position: relative; }
+  .wk .xbtn { position: absolute; top: 2px; right: 2px; }
+  #clearDone { display: none; float: right; padding: 0 6px; font-size: 11px; }
+  #plan .ph { color: var(--dim); font-size: 12px; margin-bottom: 2px; }
+  #plan .pi.done { color: var(--dim); text-decoration: line-through; }
+  .ver { color: #6b7280; font-size: 11px; font-weight: 400; margin-left: 4px; }
+  #setBack { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 50; align-items: center; justify-content: center; }
+  #setBack.open { display: flex; }
+  #setBox { width: 480px; max-width: 94vw; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; }
+  #setBox h2 { margin: 0 0 6px; font-size: 17px; }
+  #setBox .hint { color: var(--warn); margin-bottom: 10px; display: none; }
+  #setBox .fld { margin: 10px 0; }
+  #setBox .fld > span { display: block; color: var(--dim); font-size: 12.5px; margin-bottom: 3px; }
+  #setBox input[type=text], #setBox input[type=password], #setBox input[type=number] { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  #setBox textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+  #setBox { max-height: 92vh; overflow-y: auto; }
+  #setBox .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  #setMsg { min-height: 20px; margin-top: 8px; font-size: 13px; }
+  #setMsg.ok { color: var(--ok); }
+  #setMsg.err { color: var(--bad); }
+  .connRow { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 8px; margin: 8px 0; }
+  .connRow .top { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 6px; flex-wrap: wrap; }
+  .connRow .top label { display: flex; gap: 4px; align-items: center; cursor: pointer; color: var(--dim); }
+  .connRow .acts { display: flex; gap: 6px; }
+  .connRow .use { color: var(--dim); font-size: 12px; }
+  .connRes { font-size: 12.5px; margin-top: 4px; }
+  .connRes .e { color: var(--bad); } .connRes .g { color: var(--ok); }
+  .connRes .chip { display: inline-block; margin: 2px 4px 0 0; padding: 1px 6px; font-size: 12px; }
+  footer { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 12px; }
+  #status { color: var(--dim); font-size: 12.5px; min-height: 18px; margin-bottom: 6px; }
+  .inputrow { display: flex; gap: 8px; align-items: flex-end; }
+  .inputrow textarea { flex: 1; resize: none; height: 64px; }
+  .btns { display: flex; flex-direction: column; gap: 6px; }
+  #attach { font-size: 22px; line-height: 1; color: var(--text); padding: 4px 12px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="model" id="model">…</span><span class="ver" id="ver"></span>
+  <span><span class="dot" id="dot"></span><span id="llmtext" data-i18n="ui.llmChecking">LLM: проверка…</span></span>
+  <label class="sw"><span data-i18n="ui.connChat">Подключение чата</span><select id="chatConn"></select></label>
+  <div class="cwd">
+    <span style="color:var(--dim)" data-i18n="ui.folder">Папка</span>
+    <input type="text" id="cwd" spellcheck="false">
+    <button id="cwdBtn" data-i18n="ui.changeFolder">Сменить</button>
+  </div>
+  <label class="sw"><span data-i18n="ui.permissions">Права</span>
+    <select id="mode">
+      <option value="ask_all" data-i18n="ui.modeAskAll">Спрашивать всё</option>
+      <option value="safe" data-i18n="ui.modeSafe">Безопасное — само</option>
+      <option value="full" data-i18n="ui.modeFull">Полный доступ</option>
+    </select>
+  </label>
+  <label class="sw"><span data-i18n="ui.language">Язык</span>
+    <select id="lang">
+      <option value="ru">Русский</option>
+      <option value="de">Deutsch</option>
+      <option value="en">English</option>
+      <option value="zh">中文</option>
+    </select>
+  </label>
+  <button id="setBtn" data-i18n="ui.settings">⚙ Настройки</button>
+</header>
+
+<div id="setBack">
+  <div id="setBox">
+    <h2 data-i18n="ui.settingsTitle">Настройки подключения</h2>
+    <div class="hint" id="setHint" data-i18n="ui.settingsHint">Укажите сервер модели и ключ.</div>
+    <div class="fld"><span data-i18n="ui.language">Язык</span>
+      <select id="setLang">
+        <option value="ru">Русский</option>
+        <option value="de">Deutsch</option>
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+      </select>
+    </div>
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.connections">Подключения</h3>
+    <div class="hint" style="font-size:12px;opacity:.75;margin-bottom:4px" data-i18n="ui.connLadderHint">Порядок = лестница: сверху сильнее. Исполнитель берёт ступень ниже чата; при 401/402/403/429 спускается ниже.</div>
+    <div id="connList"></div>
+    <div class="row" style="justify-content:flex-start;margin-top:6px"><button id="connAdd" data-i18n="ui.connAdd">Добавить подключение</button></div>
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.sshSection">SSH (необязательно)</h3>
+    <div class="fld"><span data-i18n="ui.sshUser">Пользователь</span><input type="text" id="setSshUser" spellcheck="false" placeholder="root" data-i18n-ph="ui.sshUserPlaceholder"></div>
+    <div class="fld"><span data-i18n="ui.sshKeyPath">SSH-ключ (путь)</span><input type="text" id="setSsh" spellcheck="false"></div>
+    <div class="fld"><span data-i18n="ui.sshHosts">Хосты (по строке: alias=адрес)</span><textarea id="setSshHosts" rows="4" spellcheck="false" placeholder="srv1=192.168.1.10" data-i18n-ph="ui.sshHostsPlaceholder"></textarea></div>
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.winSection">Удалённый Windows (необязательно)</h3>
+    <div class="fld"><span data-i18n="ui.winHosts">Хосты Windows</span><textarea id="setWinHosts" rows="3" spellcheck="false" placeholder="vm1=192.168.1.50 admin winrm" data-i18n-ph="ui.winHostsPlaceholder"></textarea></div>
+    <div class="hint" style="color:var(--dim);display:block" data-i18n="ui.winRule"></div>
+    <div class="fld"><span data-i18n="ui.winPassAlias">Хост</span><select id="setWinAlias"></select></div>
+    <div class="fld"><span data-i18n="ui.winPassLabel">Пароль</span><input type="password" id="setWinPass" autocomplete="off" spellcheck="false"></div>
+    <div class="row" style="justify-content:flex-start;margin-top:4px;align-items:center"><button id="setWinPassSave" type="button" data-i18n="ui.winPassSave">Сохранить пароль</button><span id="setWinPassState" style="margin-left:8px;font-size:12px"></span></div>
+
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.promptSection">Промпт и правила агента</h3>
+    <div class="fld"><span data-i18n="ui.systemPrompt">Системный промпт</span><textarea id="setPrompt" rows="8" spellcheck="false" data-i18n-ph="ui.systemPromptPlaceholder"></textarea></div>
+    <div class="fld"><span data-i18n="ui.toolRules">Правила выбора инструментов</span><textarea id="setRules" rows="4" spellcheck="false" data-i18n-ph="ui.toolRulesPlaceholder"></textarea></div>
+    <div class="fld"><span data-i18n="ui.behaviourExamples">Образцы поведения</span><textarea id="setExamples" rows="6" spellcheck="false" data-i18n-ph="ui.behaviourExamplesPlaceholder"></textarea></div>
+    <div class="hint" style="color:var(--dim);display:block" data-i18n="ui.promptHint">Пустое поле = значение по умолчанию (промпт + правила + образцы).</div>
+    <div class="row" style="justify-content:flex-start;margin-top:6px">
+      <button id="setPromptReset" data-i18n="ui.resetDefaults">Сбросить по умолчанию</button>
+    </div>
+
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.skillsSection">Навыки</h3>
+    <div class="fld"><span data-i18n="ui.skillDirs">Папки навыков</span><textarea id="setSkillDirs" rows="3" spellcheck="false" data-i18n-ph="ui.skillDirsPlaceholder"></textarea></div>
+    <div class="hint" style="color:var(--dim);display:block" data-i18n="ui.skillDirsHint"></div>
+    <div id="setSkillList" style="margin:4px 0"></div>
+
+    <div class="fld"><label class="sw"><input type="checkbox" id="setNight"><span data-i18n="ui.nightMode">Ночной режим</span></label>
+      <div class="row" style="justify-content:flex-start;align-items:center;margin-top:4px"><span data-i18n="ui.nightFrom" style="display:inline;margin:0">с</span><input type="text" id="setNightFrom" style="width:80px" placeholder="23:00"><span data-i18n="ui.nightTo" style="display:inline;margin:0">до</span><input type="text" id="setNightTo" style="width:80px" placeholder="07:00"></div></div>
+    <div class="fld"><label data-i18n="ui.workerConnLabel">Подключение для исполнителей (субагентов)</label><select id="setWorkerConn"></select></div>
+    <div class="fld"><label data-i18n="ui.workerCheckLabel">Плановая проверка исполнителей, мин</label><input type="number" id="setWorkerCheck" min="0" max="1440" step="1" style="width:100px"></div>
+    <div class="fld"><label class="sw"><input type="checkbox" id="setAutostart"><span data-i18n="settings.autostart">Запускать при входе в Windows</span></label></div>
+    <div id="setMsg"></div>
+    <div class="row">
+      <button id="setSave" class="primary" data-i18n="ui.save">Сохранить</button>
+      <button id="setCancel" data-i18n="ui.cancel">Отмена</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalBack" id="nwBack">
+  <div class="modalBox" style="width:480px">
+    <h2 data-i18n="ui.newWorker">Новый исполнитель</h2>
+    <div><div class="fl" data-i18n="ui.workerTitle">Название</div><input type="text" id="nwTitle" spellcheck="false"></div>
+    <div><div class="fl" data-i18n="ui.workerTask">Задание</div><textarea id="nwTask" rows="5"></textarea></div>
+    <div><div class="fl" data-i18n="ui.workerFolder">Папка</div><input type="text" id="nwCwd" spellcheck="false"></div>
+    <div><div class="fl" data-i18n="ui.workerConn">Подключение</div><select id="nwConn"></select></div>
+    <div id="nwMsg" style="color:var(--bad)"></div>
+    <div class="row"><button id="nwOk" class="primary" data-i18n="ui.workerCreate">Запустить</button><button id="nwCancel" data-i18n="ui.cancel">Отмена</button></div>
+  </div>
+</div>
+<div class="modalBack" id="wvBack">
+  <div class="modalBox">
+    <h2 id="wvHead"></h2>
+    <div id="wvMeta" style="color:var(--dim);font-size:12.5px"></div>
+    <div id="wvMsgs"></div>
+    <details><summary data-i18n="ui.workerProgress">PROGRESS.md</summary><pre id="wvProgress"></pre></details>
+    <details><summary data-i18n="ui.workerLog">Журнал</summary><pre id="wvLog"></pre></details>
+    <textarea id="wvInput" rows="2" data-i18n-ph="ui.workerWriteTo" placeholder="Написать исполнителю…"></textarea>
+    <div class="row"><button id="wvSend" class="primary" data-i18n="ui.workerSend">Отправить</button><button id="wvStop" class="danger" data-i18n="ui.stop">Стоп</button><button id="wvResume" data-i18n="ui.workerResume">Продолжить</button><button id="wvClose" data-i18n="ui.workerClose">Закрыть</button></div>
+  </div>
+</div>
+
+<div id="wrap">
+<aside id="side">
+  <button class="primary" id="newChat" data-i18n="ui.newChat">+ Новый чат</button>
+  <div id="chatList"></div>
+  <button id="newWorkerBtn" data-i18n="ui.newWorker">Новый исполнитель</button>
+  <div id="jobsBox" style="display:none"><div class="jh"><span data-i18n="ui.jobs">Задачи</span> <button id="clearDone" data-i18n="ui.clearDone">Очистить готовые</button></div>
+    <div id="morningBox" style="display:none"><div class="jh" data-i18n="ui.morning">На утро</div><div id="morningList"></div></div>
+    <div id="workerList"></div><div id="jobList"></div></div>
+</aside>
+<div id="main">
+<div id="banner" data-i18n="ui.stopped">связь с программой потеряна</div>
+<button id="jumpDown" type="button" data-i18n="ui.jumpDown" style="display:none;position:absolute;right:22px;bottom:92px;z-index:5;padding:6px 12px;border-radius:16px;border:1px solid #4a7bd0;background:#1d2a44;color:#dbe6ff;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)">↓</button>
+<div id="feed"></div>
+
+<footer>
+  <div id="plan"></div>
+  <div id="status"></div>
+  <div id="thumbs"></div>
+  <div class="inputrow">
+    <textarea id="input" placeholder="Напишите задачу. Enter — отправить, Shift+Enter — новая строка" data-i18n-ph="ui.inputPlaceholder"></textarea>
+    <div class="btns">
+      <button id="attach" data-i18n-title="ui.attachImage" title="Прикрепить изображение">&#128206;</button>
+      <input type="file" id="fileIn" accept="image/*" multiple style="display:none">
+      <button class="primary" id="send" data-i18n="ui.send">Отправить</button>
+      <button class="danger" id="stop" style="display:none" data-i18n="ui.stop">Стоп</button>
+    </div>
+  </div>
+</footer>
+</div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var feed = $('feed'), input = $('input'), sendBtn = $('send'), stopBtn = $('stop');
+  var statusEl = $('status');
+  var busy = false, step = 0, startedAt = 0, timer = null;
+  var tools = {}; // id -> {card, body}
+  var live = null, think = null; // живой пузырь и строка «думает…» текущей итерации (текст размышлений не показывается)
+  function stopThink() {
+    if (think) { clearInterval(think.timer); think.box.remove(); think = null; }
+  }
+  function endLive() {
+    stopThink();
+    live = null;
+  }
+
+  // Строки интерфейса: словарь T подставляет сервер (__I18N__) для языка, выбранного в настройках.
+  // var T = { ... }; T['ui.save'] — значение; отсутствует ключ -> возвращается ключ.
+  var T = __I18N__;
+  function I(key, vars) {
+    var v = T[key];
+    if (v == null) return key;
+    return String(v).replace(/\{(\w+)\}/g, function (m, name) { return vars && vars[name] != null ? String(vars[name]) : m; });
+  }
+  // I() возвращает только строки. Массив фраз приходит из словаря либо целиком, либо плоскими ключами ui.thinkingPhrases.N.
+  function thinkPhrases() {
+    if (Array.isArray(T['ui.thinkingPhrases'])) return T['ui.thinkingPhrases'];
+    var list = [], i = 0;
+    while (T['ui.thinkingPhrases.' + i] != null) { list.push(T['ui.thinkingPhrases.' + i]); i++; }
+    return list;
+  }
+  function thinkPhrase(i) {
+    var list = thinkPhrases();
+    return list.length ? list[i % list.length] + '…' : '…';
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function api(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, data: j }; }); });
+  }
+  // «Прилипание» к низу: pinned обновляется только событием scroll (до добавления контента).
+  var pinned = true, jumpBtn = $('jumpDown');
+  function nearBottom() { return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80; }
+  function updJump() { jumpBtn.style.display = pinned ? 'none' : 'block'; }
+  function atBottom() { return pinned; }
+  function scroll() { feed.scrollTop = feed.scrollHeight; pinned = true; updJump(); }
+  function add(el, force) { feed.appendChild(el); if (force || pinned) scroll(); else updJump(); return el; }
+  feed.addEventListener('scroll', function () { pinned = nearBottom(); updJump(); });
+  feed.addEventListener('load', function () { if (pinned) scroll(); }, true);
+  jumpBtn.addEventListener('click', scroll);
+  function div(cls, text) {
+    var d = document.createElement('div');
+    d.className = cls;
+    if (text != null) d.textContent = text;
+    return d;
+  }
+
+  // Markdown-текст -> HTML: экранирование, **жирный**, `код`, таблицы
+  function mdInline(t) {
+    return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  }
+  function mdCells(line) {
+    var t = line.trim();
+    if (t.charAt(0) === '|') t = t.slice(1);
+    if (t.charAt(t.length - 1) === '|') t = t.slice(0, -1);
+    return t.split('|').map(function (c) { return c.trim(); });
+  }
+  function mdIsTableAt(lines, i) {
+    return i + 1 < lines.length && /^\s*\|/.test(lines[i]) && /^\s*\|?\s*:?-+/.test(lines[i + 1]);
+  }
+  function mdToHtml(text) {
+    var lines = String(text).replace(/^\n+|\n+$/g, '').split('\n');
+    var out = [], i = 0, buf = [];
+    function flush() { if (buf.length) { out.push(mdInline(buf.join('\n'))); buf = []; } }
+    while (i < lines.length) {
+      if (mdIsTableAt(lines, i)) {
+        flush();
+        var html = '<table class="md-table"><thead><tr>' + mdCells(lines[i]).map(function (c) { return '<th>' + mdInline(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+        i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) {
+          html += '<tr>' + mdCells(lines[i]).map(function (c) { return '<td>' + mdInline(c) + '</td>'; }).join('') + '</tr>';
+          i++;
+        }
+        out.push(html + '</tbody></table>');
+        continue;
+      }
+      buf.push(lines[i]);
+      i++;
+      if (buf.length && i < lines.length && mdIsTableAt(lines, i)) flush();
+    }
+    flush();
+    return out.join('');
+  }
+
+  // Текст агента: блоки ``` -> моноширинные с кнопкой «Копировать»
+  function renderAgent(text) {
+    var box = div('msg agent');
+    var parts = String(text || '').split('```');
+    parts.forEach(function (part, i) {
+      if (i % 2 === 0) {
+        if (part) {
+          var span0 = document.createElement('span');
+          span0.innerHTML = mdToHtml(part);
+          box.appendChild(span0);
+        }
+      } else {
+        var code = part.replace(/^[^\n]*\n/, function (first) { return /^[\w+-]*\n$/.test(first) ? '' : first; }).replace(/\n$/, '');
+        var pre = document.createElement('pre');
+        pre.className = 'code';
+        var span = document.createElement('span');
+        span.textContent = code;
+        var btn = document.createElement('button');
+        btn.textContent = I('ui.copy');
+        btn.onclick = function () {
+          var done = function () { btn.textContent = I('ui.copied'); setTimeout(function () { btn.textContent = I('ui.copy'); }, 1200); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, done);
+          else done();
+        };
+        pre.appendChild(btn);
+        pre.appendChild(span);
+        box.appendChild(pre);
+      }
+    });
+    if (!box.firstChild) box.textContent = I('ui.emptyAnswer');
+    return box;
+  }
+
+  // Отчёт исполнителя: отдельный блок с меткой, не от имени владельца. Текст хранится в dataset для защиты от дубля.
+  var REPORT_MARK = '[report] ';
+  function renderReport(text) {
+    var box = div('msg report');
+    box.dataset.text = text;
+    box.appendChild(div('rl', I('ui.reportLabel')));
+    box.appendChild(document.createTextNode(text));
+    return box;
+  }
+
+  function argsLine(name, args) {
+    if (!args) return '';
+    if (name === 'run_command' && args.command != null) return String(args.command);
+    if (args.path != null) return String(args.path);
+    try { return JSON.stringify(args); } catch (e) { return ''; }
+  }
+
+  var planTimer = null, planSig = '';
+  function renderPlan(items) {
+    var box = $('plan');
+    box.innerHTML = '';
+    if (!items || !items.length) { box.style.display = 'none'; box.className = ''; planSig = ''; clearTimeout(planTimer); return; }
+    box.style.display = 'block';
+    var sig = JSON.stringify(items);
+    var allDone = items.every(function (it) { return it.done; });
+    if (sig !== planSig) {
+      planSig = sig;
+      clearTimeout(planTimer);
+      box.className = '';
+      if (allDone) planTimer = setTimeout(function () { $('plan').className = 'collapsed'; }, 10000);
+    }
+    if (!allDone) box.className = '';
+    var hx = document.createElement('button'); hx.className = 'xbtn'; hx.textContent = '×'; hx.title = I('ui.hidePlan');
+    hx.onclick = function () { fetch('/api/plan/clear', { method: 'POST' }).then(function () { renderPlan([]); }); };
+    box.appendChild(hx);
+    box.appendChild(div('ph', I('ui.plan')));
+    items.forEach(function (it) {
+      box.appendChild(div('pi' + (it.done ? ' done' : ''), (it.done ? '✓ ' : '☐ ') + String(it.text)));
+    });
+  }
+
+  function approveWhat(d) {
+    var a = d.args || {};
+    if (d.name === 'write_file') return String(a.path || '') + (a.content != null ? '\n\n' + String(a.content).slice(0, 600) : '');
+    if (d.name === 'edit_file') return String(a.path || '') + '\n\n--- old_text\n' + String(a.old_text || '').slice(0, 400) + '\n\n+++ new_text\n' + String(a.new_text || '').slice(0, 400);
+    if (d.name === 'ssh') return 'ssh ' + String(a.host || '') + ': ' + String(a.command || '');
+    if (d.name === 'remote_ps') return 'remote_ps ' + String(a.host || '') + ': ' + String(a.command || '');
+    if (d.name === 'screen_click') return 'screen_click ' + String(a.host || '') + ': ' + (a.double ? 'double ' : '') + (a.button || 'left') + ' (' + String(a.x) + ', ' + String(a.y) + ')\n\n' + I('ui.screenWarn');
+    if (d.name === 'screen_type') return 'screen_type ' + String(a.host || '') + ': ' + JSON.stringify(String(a.text || '')) + '\n\n' + I('ui.screenWarn');
+    if (d.name === 'screen_key') return 'screen_key ' + String(a.host || '') + ': ' + String(a.keys || '') + '\n\n' + I('ui.screenWarn');
+    if (d.name === 'memory_add') return I('ui.remember') + ': ' + String(a.note || '');
+    if (d.name === 'memory_remove') return I('ui.forget') + ': ' + String(a.text || '');
+    return String(a.command || argsLine(d.name, a));
+  }
+  function approveTitle(name) {
+    return T['approve.' + name] != null ? I('approve.' + name) : I('approve.other');
+  }
+
+  function makeToolCard(name, args, auto) {
+    var card = div('tool');
+    var head = div('head', '→ ' + name + (auto ? ' ' + I('ui.auto') : '') + ': ' + argsLine(name, args));
+    var body = div('body', I('ui.toolRunning'));
+    head.onclick = function () { card.classList.toggle('open'); };
+    card.appendChild(head); card.appendChild(body);
+    return { card: card, body: body, head: head };
+  }
+
+  function stopTimer(t) {
+    if (t.timer) { clearInterval(t.timer); t.timer = null; }
+    if (t.live) { t.live.remove(); t.live = null; }
+  }
+
+  function cancelPending() {
+    var cards = feed.querySelectorAll('.approve:not(.done):not(.wkreq)');
+    Array.prototype.forEach.call(cards, function (card) {
+      card.classList.add('done');
+      Array.prototype.forEach.call(card.querySelectorAll('button, input'), function (b) { b.disabled = true; });
+      var what = card.querySelector('.what');
+      if (what) what.appendChild(document.createTextNode('\n— ' + I('ui.cancelled')));
+    });
+  }
+
+  function setBusy(v) {
+    if (!v) {
+      cancelPending(); endLive();
+      Object.keys(tools).forEach(function (k) { stopTimer(tools[k]); });
+    }
+    busy = v;
+    sendBtn.disabled = v;
+    $('chatConn').disabled = v;
+    stopBtn.style.display = v ? '' : 'none';
+    $('newChat').disabled = v;
+    if (v) {
+      step = 0; startedAt = Date.now();
+      if (!timer) timer = setInterval(updStatus, 500);
+      updStatus();
+    } else {
+      if (timer) { clearInterval(timer); timer = null; }
+      statusEl.textContent = '';
+    }
+  }
+  function updStatus() {
+    if (!busy) return;
+    var sec = Math.floor((Date.now() - startedAt) / 1000);
+    statusEl.textContent = I('ui.thinkingStatus') + ' ' + step + ' · ' + fmtSec(sec);
+  }
+
+  // ---- события сервера ----
+  var es = null, lost = false;
+  function connectionLost() {
+    if (lost) return;
+    lost = true;
+    $('banner').style.display = 'block';
+    setBusy(false);
+  }
+  function connectionBack() {
+    if (!lost) return;
+    lost = false;
+    $('banner').style.display = 'none';
+    if (es) es.close();
+    connect();
+    loadCurrent();
+  }
+  function connect() {
+    es = new EventSource('/api/events');
+    es.onopen = function () { connectionBack(); };
+    es.addEventListener('busy', function (e) { setBusy(JSON.parse(e.data) === true); });
+    es.addEventListener('iteration', function (e) { step = JSON.parse(e.data).iteration; updStatus(); endLive(); });
+    es.addEventListener('delta', function (e) {
+      var d = JSON.parse(e.data);
+      var stick = atBottom();
+      if (d.type === 'reasoning') {
+        // Текст рассуждений в DOM не выводится: показываем только строку с фразой, меняем раз в 3 с.
+        if (!think) {
+          var box = div('think');
+          var idx = Math.floor(Math.random() * thinkPhrases().length);
+          box.textContent = thinkPhrase(idx);
+          var timer = setInterval(function () {
+            idx++;
+            box.textContent = thinkPhrase(idx);
+          }, 3000);
+          think = { box: box, timer: timer };
+          if (live) feed.insertBefore(box, live); else feed.appendChild(box);
+        }
+      } else {
+        stopThink();
+        if (!live) { live = div('msg agent live'); feed.appendChild(live); }
+        live.textContent += d.text;
+      }
+      if (stick) scroll();
+    });
+    es.addEventListener('tool', function (e) {
+      var d = JSON.parse(e.data);
+      endLive();
+      var t = makeToolCard(d.name, d.args, d.auto);
+      tools[d.id] = t;
+      if (d.name === 'run_command') {
+        t.started = Date.now();
+        t.live = document.createElement('span');
+        t.live.style.opacity = '0.7';
+        t.head.appendChild(t.live);
+        var tick = function () {
+          var sec = Math.floor((Date.now() - t.started) / 1000);
+          t.live.textContent = ' · ' + I('ui.running') + ' ' + mmss(sec);
+        };
+        tick();
+        t.timer = setInterval(tick, 1000);
+      }
+      add(t.card);
+    });
+    es.addEventListener('tool_result', function (e) {
+      var d = JSON.parse(e.data);
+      var t = tools[d.id];
+      if (t) {
+        stopTimer(t); t.body.textContent = d.result;
+        if (d.shot && /^data:image\/png;base64,/.test(d.shot)) {
+          var im = document.createElement('img');
+          im.src = d.shot; im.style.cssText = 'max-width:100%;display:block;margin-top:6px;border-radius:6px;cursor:zoom-in';
+          im.onclick = function () { window.open(d.shot, '_blank'); };
+          t.body.appendChild(im);
+          t.card.classList.add('open');
+        }
+      }
+    });
+    es.addEventListener('approve_request', function (e) {
+      var d = JSON.parse(e.data);
+      var card = div('approve' + (d.workerId ? ' wkreq' : ''));
+      if (d.workerId) card.appendChild(div('', I('ui.workerOf', { title: d.workerTitle || d.workerId })));
+      card.appendChild(div('', I('ui.approveWants') + ' ' + approveTitle(d.name)));
+      var what = div('what', approveWhat(d));
+      var row = div('row');
+      var ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = I('ui.allow');
+      var no = document.createElement('button'); no.textContent = I('ui.deny');
+      function answer(allow) {
+        ok.disabled = no.disabled = true;
+        card.classList.add('done');
+        what.appendChild(document.createTextNode('\n— ' + (allow ? I('ui.approved') : I('ui.denied'))));
+        api('/api/approve', { id: d.id, allow: allow });
+      }
+      ok.onclick = function () { answer(true); };
+      no.onclick = function () { answer(false); };
+      row.appendChild(ok); row.appendChild(no);
+      card.appendChild(what); card.appendChild(row);
+      add(card);
+    });
+    es.addEventListener('todo', function (e) { renderPlan(JSON.parse(e.data)); });
+    es.addEventListener('worker_update', function (e) {
+      var w = JSON.parse(e.data);
+      var found = false;
+      workers = workers.map(function (x) { if (x.id === w.id) { found = true; return w; } return x; });
+      if (!found) workers.unshift(w);
+      renderWorkers();
+      if (wvId === w.id) loadWorkerView();
+    });
+    es.addEventListener('worker_event', function (e) {
+      var d = JSON.parse(e.data);
+      if (wvId === d.id) scheduleWorkerView();
+    });
+    es.addEventListener('morning_update', function () { pollMorning(); });
+    es.addEventListener('ask_user', function (e) {
+      var d = JSON.parse(e.data);
+      endLive();
+      var card = div('approve ask');
+      card.appendChild(div('', I('ui.agentQuestion')));
+      var what = div('what', String(d.question || ''));
+      card.appendChild(what);
+      var opts = div('opts');
+      var free = null, fin = null;
+      function answer(text) {
+        text = String(text || '').trim();
+        if (!text) return;
+        Array.prototype.forEach.call(card.querySelectorAll('button, input'), function (b) { b.disabled = true; });
+        card.classList.add('done');
+        what.appendChild(document.createTextNode('\n— ' + I('ui.answerWas') + ' ' + text));
+        api('/api/answer', { id: d.id, answer: text });
+      }
+      (d.options || []).forEach(function (o) {
+        var b = document.createElement('button');
+        b.textContent = String(o);
+        b.onclick = function () { answer(o); };
+        opts.appendChild(b);
+      });
+      card.appendChild(opts);
+      if (d.allowText) {
+        var row = div('free');
+        free = document.createElement('input');
+        free.type = 'text'; free.placeholder = I('ui.freeAnswer');
+        fin = document.createElement('button');
+        fin.className = 'primary'; fin.textContent = I('ui.answer');
+        fin.onclick = function () { answer(free.value); };
+        free.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); answer(free.value); } });
+        row.appendChild(free); row.appendChild(fin);
+        card.appendChild(row);
+      }
+      add(card);
+    });
+    es.addEventListener('report', function (e) {
+      var d = JSON.parse(e.data);
+      endLive();
+      var tail = Array.prototype.slice.call(feed.children, -3);
+      for (var i = 0; i < tail.length; i++) {
+        if (tail[i].classList.contains('report') && tail[i].dataset.text === d.text) return;
+      }
+      add(renderReport(d.text));
+    });
+    es.addEventListener('reply', function (e) {
+      var d = JSON.parse(e.data);
+      cancelPending();
+      var final = renderAgent(d.text);
+      if (live) { feed.replaceChild(final, live); if (atBottom()) scroll(); } else add(final);
+      endLive();
+      refreshChats();
+    });
+    es.addEventListener('error', function (e) {
+      if (!(e && e.data)) { connectionLost(); return; }
+      if (e && e.data) { cancelPending(); endLive(); }
+      if (e && e.data) add(div('msg err', I('ui.error') + ' ' + JSON.parse(e.data).message));
+    });
+  }
+
+  // ---- действия ----
+  function send() {
+    var text = input.value.trim();
+    if ((!text && attached.length === 0) || busy) return;
+    var imgs = attached.slice();
+    input.value = '';
+    attached = [];
+    renderThumbs();
+    add(userMsg(text, imgs), true);
+    api('/api/chat', { message: text, images: imgs }).then(function (r) {
+      if (r.status !== 202) add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+    });
+  }
+  // ---- картинки ----
+  var MAX_IMAGES = 6, MAX_SIDE = 1568;
+  var attached = [];
+  function userMsg(text, urls) {
+    var d = div('msg user', text || null);
+    if (urls && urls.length) {
+      var box = div('pics');
+      urls.forEach(function (u) {
+        var im = document.createElement('img');
+        im.src = u;
+        im.onclick = function () { window.open(u, '_blank'); };
+        box.appendChild(im);
+      });
+      d.appendChild(box);
+    }
+    return d;
+  }
+  function renderThumbs() {
+    var box = $('thumbs');
+    box.innerHTML = '';
+    box.style.display = attached.length ? 'flex' : 'none';
+    attached.forEach(function (u, i) {
+      var th = div('th');
+      var im = document.createElement('img');
+      im.src = u;
+      var x = document.createElement('button');
+      x.textContent = '\u00d7';
+      x.title = I('ui.removeImage');
+      x.onclick = function () { attached.splice(i, 1); renderThumbs(); };
+      th.appendChild(im); th.appendChild(x);
+      box.appendChild(th);
+    });
+  }
+  function shrinkImage(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var im = new Image();
+      im.onload = function () {
+        var w = im.naturalWidth, h = im.naturalHeight;
+        var k = Math.min(1, MAX_SIDE / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        var g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+      im.src = url;
+    });
+  }
+  function addFiles(files) {
+    var list = Array.prototype.filter.call(files, function (f) { return f && /^image\//.test(f.type); });
+    list.reduce(function (p, f) {
+      return p.then(function () {
+        if (attached.length >= MAX_IMAGES) return null;
+        return shrinkImage(f).then(function (u) { if (u && attached.length < MAX_IMAGES) { attached.push(u); renderThumbs(); } });
+      });
+    }, Promise.resolve());
+  }
+  input.addEventListener('paste', function (e) {
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    var files = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { var f = items[i].getAsFile(); if (f) files.push(f); }
+    }
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+  $('attach').onclick = function () { $('fileIn').click(); };
+  $('fileIn').onchange = function () { addFiles($('fileIn').files); $('fileIn').value = ''; };
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+  window.addEventListener('dragover', function (e) { if (hasFiles(e)) { e.preventDefault(); document.body.classList.add('dropping'); } });
+  window.addEventListener('dragleave', function (e) { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+  window.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    document.body.classList.remove('dropping');
+    addFiles(e.dataTransfer.files);
+  });
+  sendBtn.onclick = send;
+  var stopWatch = null;
+  function localReset(msg) {
+    setBusy(false);
+    if (msg) add(div('msg err', msg));
+  }
+  stopBtn.onclick = function () {
+    clearTimeout(stopWatch);
+    api('/api/stop').then(function (r) {
+      if (r.status !== 200) localReset(I('ui.noAnswerFromApp'));
+    }).catch(function () { localReset(I('ui.noAnswerFromApp')); });
+    stopWatch = setTimeout(function () {
+      if (busy) localReset(I('ui.noAnswerFromApp'));
+    }, 5000);
+  };
+  // ---- чаты ----
+  var currentId = null;
+  function fmtDate(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function refreshChats() {
+    return fetch('/api/chats').then(function (r) { return r.json(); }).then(function (d) {
+      currentId = d.currentId;
+      var list = $('chatList');
+      list.innerHTML = '';
+      d.chats.forEach(function (c) {
+        var item = div('chatItem' + (c.id === currentId ? ' cur' : ''));
+        item.appendChild(div('t', c.title));
+        item.appendChild(div('d', fmtDate(c.updated)));
+        var x = document.createElement('button');
+        x.className = 'x'; x.textContent = '×'; x.title = I('ui.deleteChatTitle');
+        x.onclick = function (ev) {
+          ev.stopPropagation();
+          if (!confirm(I('ui.deleteChat'))) return;
+          api('/api/chats/delete', { id: c.id }).then(function (r) {
+            if (r.status !== 200) { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); return; }
+            if (c.id === currentId) loadCurrent(); else refreshChats();
+          });
+        };
+        item.appendChild(x);
+        item.onclick = function () {
+          if (c.id === currentId) return;
+          api('/api/chats/open', { id: c.id }).then(function (r) {
+            if (r.status === 200) loadCurrent();
+            else add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+          });
+        };
+        list.appendChild(item);
+      });
+    }).catch(function () {});
+  }
+  function renderHistory(history) {
+    feed.innerHTML = '';
+    tools = {};
+    var results = {};
+    history.forEach(function (m) { if (m.role === 'tool') results[m.tool_call_id] = m.content; });
+    history.forEach(function (m) {
+      if (m.role === 'user') {
+        var uc = '', pics = [];
+        if (typeof m.content === 'string') uc = m.content;
+        else if (Array.isArray(m.content)) m.content.forEach(function (p) {
+          if (p && p.type === 'text' && p.text) uc += (uc ? '\n' : '') + p.text;
+          else if (p && p.type === 'image_url' && p.image_url && p.image_url.url) pics.push(p.image_url.url);
+        });
+        if (uc.indexOf(REPORT_MARK) === 0) add(renderReport(uc.slice(REPORT_MARK.length)));
+        else add(userMsg(uc, pics));
+      } else if (m.role === 'assistant') {
+        if (m.content) add(renderAgent(m.content));
+        (m.tool_calls || []).forEach(function (tc) {
+          var args = {};
+          try { args = JSON.parse(tc.function.arguments); } catch (e) {}
+          var t = makeToolCard(tc.function.name, args, false);
+          var res = results[tc.id];
+          t.body.textContent = res == null ? I('ui.noResult') : (res.length > 2000 ? res.slice(0, 2000) + '…' : res);
+          add(t.card);
+        });
+      }
+    });
+    scroll();
+  }
+  function loadCurrent() {
+    return fetch('/api/chats/current').then(function (r) { return r.json(); }).then(function (c) {
+      renderHistory(c.history || []);
+      renderPlan(c.todo || []);
+      if (c.cwd) $('cwd').value = c.cwd;
+      chatConnId = c.connectionId || '';
+      refreshChatConn();
+      return refreshChats();
+    }).catch(function () {});
+  }
+  $('newChat').onclick = function () {
+    api('/api/chats/new').then(function (r) {
+      if (r.status === 200) loadCurrent();
+      else add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+    });
+  };
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  });
+  $('cwdBtn').onclick = function () {
+    api('/api/cwd', { path: $('cwd').value }).then(function (r) {
+      if (r.status === 200) { $('cwd').value = r.data.cwd; add(div('msg info', I('ui.folderSet') + ' ' + r.data.cwd)); }
+      else add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+    });
+  };
+
+  var currentMode = 'safe';
+  $('mode').onchange = function () {
+    var v = $('mode').value;
+    if (v === 'full' && !confirm(I('ui.fullModeConfirm'))) {
+      $('mode').value = currentMode;
+      return;
+    }
+    api('/api/mode', { mode: v }).then(function (r) {
+      if (r.status === 200) currentMode = r.data.mode;
+      else { $('mode').value = currentMode; add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); }
+    });
+  };
+
+  // ---- фоновые задачи ----
+  var jobOpen = {}, jobLogs = {};
+  function fmtSec(sec) { return mmss(sec) + ' ' + I('ui.seconds'); }
+  function mmss(sec) { return Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60); }
+  function chars(n) { return n + ' ' + I('ui.chars'); }
+  var jobRows = new Map();
+  var jobsList = [], jobCount = 0, workers = [], morning = [], wvId = null, wvTimer = null;
+  function updJobsBox() {
+    $('jobsBox').style.display = (jobCount || workers.length || morning.length) ? '' : 'none';
+  }
+  function fmtClock(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function connLabel(id) {
+    var c = (connData.connections || []).filter(function (x) { return x.id === id; })[0];
+    return c ? c.name : (id || '');
+  }
+  function isFinishedW(st) { return st === 'done' || st === 'failed' || st === 'stopped'; }
+  function xButton(fn) {
+    var x = document.createElement('button'); x.className = 'xbtn'; x.textContent = '×'; x.title = I('ui.removeItem');
+    x.onclick = function (ev) { ev.stopPropagation(); fn(); };
+    return x;
+  }
+  function updClear() {
+    var any = workers.some(function (w) { return isFinishedW(w.status); }) || jobsList.some(function (j) { return j.status !== 'running'; });
+    $('clearDone').style.display = any ? '' : 'none';
+  }
+  $('clearDone').onclick = function () {
+    Promise.all([fetch('/api/jobs/clear', { method: 'POST' }), fetch('/api/workers/clear', { method: 'POST' })]).then(function () { pollJobs(); pollWorkers(); });
+  };
+  function renderWorkers() {
+    var box = $('workerList');
+    box.innerHTML = '';
+    workers.forEach(function (w) {
+      var row = div('wk');
+      row.appendChild(div('wt', w.title));
+      var m = div('wm');
+      var b = document.createElement('span'); b.className = 'badge ' + w.status; b.textContent = I('ui.st_' + w.status);
+      m.appendChild(b);
+      m.appendChild(document.createTextNode(' ' + connLabel(w.connectionId) + ' \u00b7 ' + fmtClock(w.updatedAt) + (w.reportPending ? ' · ' + I('ui.reportWaiting') : '')));
+      row.appendChild(m);
+      row.onclick = function () { openWorker(w.id); };
+      if (isFinishedW(w.status)) row.appendChild(xButton(function () { fetch('/api/workers/' + encodeURIComponent(w.id) + '/hide', { method: 'POST' }).then(pollWorkers); }));
+      box.appendChild(row);
+    });
+    updJobsBox(); updClear();
+  }
+  function pollWorkers() {
+    return fetch('/api/workers').then(function (r) { return r.json(); }).then(function (d) { workers = d.workers || []; renderWorkers(); }).catch(function () {});
+  }
+  function renderMorning() {
+    var box = $('morningList');
+    box.innerHTML = '';
+    $('morningBox').style.display = morning.length ? '' : 'none';
+    morning.forEach(function (it) {
+      var w = workers.filter(function (x) { return x.id === it.workerId; })[0];
+      var card = div('mi');
+      card.appendChild(div('', (w ? w.title : it.workerId) + ' \u00b7 ' + it.tool));
+      var args = it.args || {};
+      var short = argsLine(it.tool, args);
+      card.appendChild(div('mw', String(short).slice(0, 200)));
+      var row = div('row');
+      function mk(label, allow, cls) {
+        var bt = document.createElement('button'); bt.textContent = label; if (cls) bt.className = cls;
+        bt.onclick = function () { row.querySelectorAll('button').forEach(function (x) { x.disabled = true; }); api('/api/morning/' + encodeURIComponent(it.id), { allow: allow }).then(pollMorning); };
+        row.appendChild(bt);
+      }
+      mk(I('ui.morningAllow'), true, 'primary');
+      mk(I('ui.morningDeny'), false, '');
+      card.appendChild(row);
+      box.appendChild(card);
+    });
+    updJobsBox();
+  }
+  function pollMorning() {
+    return fetch('/api/morning').then(function (r) { return r.json(); }).then(function (d) { morning = d.items || []; renderMorning(); }).catch(function () {});
+  }
+  // ---- окно исполнителя ----
+  function msgText(m) {
+    if (typeof m.content === 'string') return m.content;
+    if (Array.isArray(m.content)) return m.content.map(function (p) { return p && p.text ? p.text : ''; }).join('');
+    return '';
+  }
+  function scheduleWorkerView() {
+    if (wvTimer) return;
+    wvTimer = setTimeout(function () { wvTimer = null; if (wvId) loadWorkerView(); }, 800);
+  }
+  function loadWorkerView() {
+    var id = wvId;
+    if (!id) return;
+    fetch('/api/workers/' + encodeURIComponent(id) + '?messages=50').then(function (r) { return r.json(); }).then(function (w) {
+      if (id !== wvId || !w || !w.id) return;
+      $('wvHead').textContent = w.title;
+      $('wvMeta').textContent = I('ui.st_' + w.status) + ' \u00b7 ' + connLabel(w.connectionId) + ' \u00b7 ' + (w.cwd || '') + (w.error ? ' \u00b7 ' + w.error : '');
+      var box = $('wvMsgs');
+      var stick = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      box.innerHTML = '';
+      var any = false;
+      (w.messages || []).forEach(function (m) {
+        if (m.role === 'user' || m.role === 'assistant') {
+          var tx = msgText(m);
+          if (tx) { box.appendChild(div('msg ' + (m.role === 'user' ? 'user' : 'agent'), tx)); any = true; }
+          (m.tool_calls || []).forEach(function (tc) {
+            var args = {};
+            try { args = JSON.parse(tc.function.arguments); } catch (e) { args = {}; }
+            box.appendChild(div('tc', '\u2192 ' + tc.function.name + ': ' + argsLine(tc.function.name, args)));
+            any = true;
+          });
+        }
+      });
+      if (!any) box.appendChild(div('msg info', I('ui.workerNoMessages')));
+      if (stick) box.scrollTop = box.scrollHeight;
+      $('wvProgress').textContent = w.progress || '';
+      $('wvLog').textContent = (w.logTail || []).join('\n');
+      var active = w.status === 'running' || w.status === 'waiting';
+      $('wvStop').style.display = active ? '' : 'none';
+      $('wvResume').style.display = active ? 'none' : '';
+    }).catch(function () {});
+  }
+  function openWorker(id) { wvId = id; $('wvBack').className = 'modalBack open'; $('wvMsgs').innerHTML = ''; loadWorkerView(); }
+  $('wvClose').onclick = function () { wvId = null; $('wvBack').className = 'modalBack'; };
+  $('wvStop').onclick = function () { if (wvId) api('/api/workers/' + encodeURIComponent(wvId) + '/stop').then(loadWorkerView); };
+  $('wvResume').onclick = function () { if (wvId) api('/api/workers/' + encodeURIComponent(wvId) + '/resume').then(loadWorkerView); };
+  $('wvSend').onclick = function () {
+    var text = $('wvInput').value.trim();
+    if (!text || !wvId) return;
+    $('wvInput').value = '';
+    api('/api/workers/' + encodeURIComponent(wvId) + '/message', { text: text }).then(loadWorkerView);
+  };
+  // ---- форма «Новый исполнитель» ----
+  $('newWorkerBtn').onclick = function () {
+    $('nwTitle').value = ''; $('nwTask').value = ''; $('nwCwd').value = $('cwd').value; $('nwMsg').textContent = '';
+    var go = function () {
+      var sel = $('nwConn'); sel.innerHTML = '';
+      (connData.connections || []).forEach(function (c) {
+        var o = document.createElement('option'); o.value = c.id; o.textContent = c.name + ' \u2014 ' + c.model; sel.appendChild(o);
+      });
+      var local = (connData.connections || []).filter(function (c) { return String(c.baseUrl).indexOf('http://') === 0; })[0];
+      sel.value = (local ? local.id : (chatConnId || connData.activeConnection)) || '';
+      $('nwBack').className = 'modalBack open';
+      $('nwTitle').focus();
+    };
+    if ((connData.connections || []).length) go(); else refreshChatConn().then(go);
+  };
+  $('nwCancel').onclick = function () { $('nwBack').className = 'modalBack'; };
+  $('nwOk').onclick = function () {
+    var task = $('nwTask').value.trim();
+    if (!task) { $('nwMsg').textContent = I('ui.workerNoTask'); return; }
+    api('/api/workers', { title: $('nwTitle').value.trim(), task: task, cwd: $('nwCwd').value.trim(), connectionId: $('nwConn').value }).then(function (r) {
+      if (r.status !== 200) { $('nwMsg').textContent = (r.data && r.data.error) || String(r.status); return; }
+      $('nwBack').className = 'modalBack';
+      pollWorkers();
+    });
+  };
+  pollWorkers(); pollMorning();
+  setInterval(pollWorkers, 5000);
+  // одна строка на id задачи: на каждом тике меняем только текст и класс, DOM кнопки «Стоп» не пересоздаётся
+  function makeJobRow(j) {
+    var el = div('job');
+    var cmd = j.command.length > 60 ? j.command.slice(0, 60) + '…' : j.command;
+    el.appendChild(div('jt', j.id + ' ' + cmd));
+    var row = div('js');
+    var st = document.createElement('span');
+    st.innerHTML = '<span class="st"></span>';
+    row.appendChild(st);
+    var b = document.createElement('button'); b.textContent = I('ui.stop');
+    b.onclick = function (ev) { ev.stopPropagation(); fetch('/api/jobs/' + j.id + '/stop', { method: 'POST' }).then(pollJobs); };
+    row.appendChild(b);
+    var xb = xButton(function () { fetch('/api/jobs/' + j.id + '/remove', { method: 'POST' }).then(pollJobs); });
+    xb.style.position = 'static';
+    row.appendChild(xb);
+    el.appendChild(row);
+    var log = div('jl', jobLogs[j.id] || '');
+    el.appendChild(log);
+    el.onclick = function () {
+      jobOpen[j.id] = !jobOpen[j.id];
+      el.classList.toggle('open', !!jobOpen[j.id]);
+      if (jobOpen[j.id]) loadJobLog(j.id, log);
+    };
+    return { el: el, st: st.firstChild, stop: b, x: xb, log: log };
+  }
+  function updateJobRow(r, j) {
+    r.el.className = 'job ' + j.status + (jobOpen[j.id] ? ' open' : '');
+    r.st.textContent = I('ui.jobStatus.' + j.status) + ' · ' + fmtSec(j.elapsedSec);
+    r.stop.style.display = j.status === 'running' ? '' : 'none';
+    r.x.style.display = j.status === 'running' ? 'none' : '';
+    if (jobOpen[j.id]) loadJobLog(j.id, r.log);
+  }
+  function renderJobs(list) {
+    jobsList = list; jobCount = list.length;
+    updJobsBox(); updClear();
+    var box = $('jobList');
+    var seen = {};
+    list.forEach(function (j) {
+      seen[j.id] = true;
+      var r = jobRows.get(j.id);
+      if (!r) {
+        r = makeJobRow(j);
+        jobRows.set(j.id, r);
+        box.appendChild(r.el);
+      }
+      updateJobRow(r, j);
+    });
+    jobRows.forEach(function (r, id) {
+      if (!seen[id]) { r.el.remove(); jobRows.delete(id); }
+    });
+  }
+  function loadJobLog(id, el) {
+    fetch('/api/jobs/' + id).then(function (r) { return r.json(); }).then(function (d) {
+      jobLogs[id] = d.log || I('ui.jobLogEmpty');
+      el.textContent = jobLogs[id];
+    }).catch(function () {});
+  }
+  function pollJobs() {
+    return fetch('/api/jobs').then(function (r) { return r.json(); }).then(function (d) { renderJobs(d.jobs || []); }).catch(function () {});
+  }
+  pollJobs();
+  setInterval(pollJobs, 3000);
+
+  // ---- статус LLM ----
+  var cwdInit = false;
+  function poll() {
+    fetch('/api/status').then(function (r) { return r.json(); }).then(function (s) {
+      connectionBack();
+      $('model').textContent = s.model;
+      if (s.connectionId && s.connectionId !== chatConnId) { chatConnId = s.connectionId; renderConnSelect(); }
+      if (s.version) $('ver').textContent = 'v' + s.version + (s.profile && s.profile !== 'github' ? ' ' + s.profile : '');
+      if (s.mode) { currentMode = s.mode; $('mode').value = s.mode; }
+      $('dot').className = 'dot' + (s.llmState === 'ok' ? ' ok' : s.llmState === 'auth' ? ' warn' : '');
+      $('llmtext').textContent = s.llmState === 'ok' ? I('ui.llmOk') : s.llmState === 'auth' ? I('ui.llmNeedKey') : I('ui.llmDown');
+      if (!cwdInit || document.activeElement !== $('cwd')) { if (!cwdInit) $('cwd').value = s.cwd; cwdInit = true; }
+    }).catch(function () {
+      connectionLost();
+      $('dot').className = 'dot';
+      $('llmtext').textContent = I('ui.llmNoLink');
+    });
+  }
+  poll();
+  setInterval(poll, 10000);
+
+  // ---- настройки подключения ----
+  var conns = [], activeRef = null;
+  var connData = { connections: [], activeConnection: '' }, chatConnId = '';
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  // ---- подключение чата (выпадающий список в шапке) ----
+  function renderConnSelect() {
+    var sel = $('chatConn');
+    sel.innerHTML = '';
+    var cur = chatConnId || connData.activeConnection;
+    connData.connections.forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.id;
+      o.textContent = c.name + ' \u2014 ' + c.model;
+      sel.appendChild(o);
+    });
+    sel.value = cur;
+    sel.disabled = busy;
+  }
+  function refreshChatConn() {
+    return fetch('/api/connections').then(function (r) { return r.json(); }).then(function (d) {
+      connData = d;
+      renderConnSelect();
+    }).catch(function () {});
+  }
+  $('chatConn').onchange = function () {
+    var v = $('chatConn').value;
+    api('/api/chats/connection', { connectionId: v }).then(function (r) {
+      if (r.status === 200) { chatConnId = v; poll(); }
+      else { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); renderConnSelect(); }
+    });
+  };
+  // ---- список подключений в Настройках ----
+  function fld(label, input) {
+    var f = el('div', 'fld');
+    f.appendChild(el('span', '', label));
+    f.appendChild(input);
+    return f;
+  }
+  function textInput(type, value, onInput) {
+    var i = document.createElement('input');
+    i.type = type;
+    i.value = value || '';
+    i.spellcheck = false;
+    i.autocomplete = 'off';
+    i.oninput = function () { onInput(i.value); };
+    return i;
+  }
+  function showConnResult(c, d, modelInput, box) {
+    box.innerHTML = '';
+    modelInput.style.borderColor = '';
+    if (!d.ok) { box.appendChild(el('div', 'e', d.error || I('ui.noLink'))); return; }
+    modelInput.style.borderColor = d.modelFound ? 'var(--ok)' : 'var(--bad)';
+    box.appendChild(el('div', 'g', I('ui.connLinkOk', { n: (d.models || []).length })));
+    box.appendChild(el('div', d.modelFound ? 'g' : 'e', d.modelFound ? I('ui.connModelOk') : I('ui.connModelMissing')));
+    if (d.contextTokens) { c.contextTokens = d.contextTokens; box.appendChild(el('div', '', I('ui.connContext', { n: d.contextTokens }))); }
+    if ((d.similar || []).length) {
+      box.appendChild(el('div', 'use', I('ui.connSimilar')));
+      d.similar.forEach(function (id) {
+        var b = el('button', 'chip', id);
+        b.onclick = function () { modelInput.value = id; c.model = id; modelInput.style.borderColor = ''; };
+        box.appendChild(b);
+      });
+    }
+  }
+  function renderConns() {
+    var box = $('connList');
+    box.innerHTML = '';
+    conns.forEach(function (c) {
+      var row = el('div', 'connRow');
+      var limIn, ctxIn;
+      var urlIn = textInput('text', c.baseUrl, function (v) {
+        c.baseUrl = v;
+        // новая строка с https-адресом: лимит 200 в сутки, пока поле не тронуто
+        if (!c.id && !c.limitTouched && /^https:\/\//i.test(v.trim())) { c.dailyLimit = 200; limIn.value = '200'; }
+      });
+      urlIn.placeholder = I('ui.serverUrlPlaceholder');
+      var visIn;
+      var modelIn = textInput('text', c.model, function (v) { c.model = v; modelIn.style.borderColor = ''; if (!c.id && !c.visionTouched && visIn) { c.vision = /vl|vision/i.test(v); visIn.checked = c.vision; } });
+      var keyIn = textInput('password', '', function (v) { c.apiKey = v; });
+      keyIn.placeholder = c.hasKey ? I('ui.connKeyKept') : '';
+      var nameIn = textInput('text', c.name, function (v) { c.name = v; });
+      nameIn.placeholder = I('ui.connNamePh');
+      row.appendChild(fld(I('ui.connName'), nameIn));
+      row.appendChild(fld(I('ui.serverUrl'), urlIn));
+      row.appendChild(fld(I('ui.model'), modelIn));
+      var visIn = document.createElement('input');
+      visIn.type = 'checkbox';
+      visIn.checked = c.vision === undefined ? /vl|vision/i.test(c.model || '') : c.vision === true;
+      visIn.onchange = function () { c.vision = visIn.checked; c.visionTouched = true; };
+      row.appendChild(fld(I('ui.apiKey'), keyIn));
+      limIn = textInput('number', c.dailyLimit ? String(c.dailyLimit) : '0', function (v) { c.limitTouched = true; c.dailyLimit = Math.max(0, Math.floor(Number(v)) || 0); });
+      limIn.min = '0';
+      ctxIn = textInput('number', c.contextTokens ? String(c.contextTokens) : '', function (v) { c.contextTokens = Math.max(0, Math.floor(Number(v)) || 0); });
+      ctxIn.min = '0';
+      var visLab = el('label');
+      visLab.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:6px';
+      visLab.appendChild(visIn);
+      visLab.appendChild(el('span', '', I('ui.connVision')));
+      row.appendChild(visLab);
+      row.appendChild(fld(I('ui.connLimit'), limIn));
+      row.appendChild(fld(I('ui.connCtx'), ctxIn));
+      var res = el('div', 'connRes');
+      var top = el('div', 'top');
+      var lab = el('label');
+      var radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'connActive';
+      radio.checked = activeRef === c;
+      radio.onchange = function () { activeRef = c; };
+      lab.appendChild(radio);
+      lab.appendChild(el('span', '', I('ui.connPrimary')));
+      top.appendChild(lab);
+      if (c.dailyLimit > 0) top.appendChild(el('span', 'use', I('ui.connUsage', { used: c.usageToday || 0, limit: c.dailyLimit })));
+      var acts = el('div', 'acts');
+      var test = el('button', '', I('ui.test'));
+      test.onclick = function () {
+        res.innerHTML = '';
+        res.appendChild(el('div', '', I('ui.checking')));
+        postJson('/api/connections/test', { id: c.id, baseUrl: c.baseUrl, model: c.model, apiKey: c.apiKey }).then(function (r) {
+          showConnResult(c, r.data, modelIn, res);
+          if (r.data && r.data.contextTokens) ctxIn.value = String(r.data.contextTokens);
+        }).catch(function (e) { res.innerHTML = ''; res.appendChild(el('div', 'e', I('ui.error') + ' ' + e.message)); });
+      };
+      var del = el('button', '', I('ui.connDelete'));
+      del.disabled = conns.length <= 1;
+      del.onclick = function () {
+        conns.splice(conns.indexOf(c), 1);
+        if (activeRef === c) activeRef = conns[0];
+        renderConns();
+      };
+      var pos = conns.indexOf(c);
+      var up = el('button', '', '↑');
+      up.disabled = pos <= 0;
+      up.onclick = function () { conns.splice(pos, 1); conns.splice(pos - 1, 0, c); renderConns(); };
+      var dn = el('button', '', '↓');
+      dn.disabled = pos >= conns.length - 1;
+      dn.onclick = function () { conns.splice(pos, 1); conns.splice(pos + 1, 0, c); renderConns(); };
+      acts.appendChild(up);
+      acts.appendChild(dn);
+      acts.appendChild(test);
+      acts.appendChild(del);
+      top.appendChild(acts);
+      row.appendChild(top);
+      row.appendChild(res);
+      box.appendChild(row);
+    });
+  }
+  $('connAdd').onclick = function () {
+    conns.push({ id: '', name: '', baseUrl: '', model: '', contextTokens: 0, dailyLimit: 0, hasKey: false, apiKey: '' });
+    renderConns();
+  };
+  function setMsg(text, cls) { $('setMsg').textContent = text || ''; $('setMsg').className = cls || ''; }
+  function postJson(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
+  }
+  function openSettings(hint) {
+    setMsg('');
+    $('setHint').style.display = hint ? 'block' : 'none';
+    if (hint) {
+      $('setHint').textContent = hint;
+      $('setHint').setAttribute('data-i18n', 'ui.firstRunHint');
+    }
+    return Promise.all([fetch('/api/settings').then(function (r) { return r.json(); }), fetch('/api/connections').then(function (r) { return r.json(); })]).then(function (pair) {
+      var s = pair[0], cd = pair[1];
+      conns = (cd.connections || []).map(function (c) { var o = {}; Object.keys(c).forEach(function (k) { o[k] = c[k]; }); o.apiKey = ''; return o; });
+      activeRef = conns.filter(function (c) { return c.id === cd.activeConnection; })[0] || conns[0] || null;
+      renderConns();
+      $('setSsh').value = s.sshKey || '';
+      $('setSshUser').value = s.sshUser || '';
+      $('setSshHosts').value = (s.sshHosts || []).map(function (h) { return h.alias + '=' + h.host; }).join('\n');
+      $('setWinHosts').value = (s.winHosts || []).map(function (h) { return h.alias + '=' + h.host + ' ' + h.user + (h.pve && h.vmid ? ' ' + (h.transport || 'winrm') + ' ' + h.pve + '/' + h.vmid : (h.transport && h.transport !== 'winrm' ? ' ' + h.transport : '')); }).join('\n');
+      renderWinAliases(s.winHosts || []);
+      defaults = {
+        prompt: s.builtInPrompt || '',
+        rules: s.builtInToolRules || '',
+        examples: s.builtInExamples || ''
+      };
+      $('setLang').value = s.language || currentLang;
+      $('setAutostart').checked = s.autostart === true;
+      var wsel = $('setWorkerConn'); wsel.innerHTML = '';
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = I('ui.workerConnAsk'); wsel.appendChild(o0);
+      conns.forEach(function (c) { if (!c.id) return; var o = document.createElement('option'); o.value = c.id; o.textContent = (c.name || c.id) + ' — ' + (c.model || ''); wsel.appendChild(o); });
+      wsel.value = s.workerConnectionId || '';
+      $('setWorkerCheck').value = (typeof s.workerCheckMin === 'number') ? s.workerCheckMin : 10;
+      fetch('/api/night').then(function (r) { return r.json(); }).then(function (n) {
+        $('setNight').checked = n.enabled === true; $('setNightFrom').value = n.from || '23:00'; $('setNightTo').value = n.to || '07:00';
+      }).catch(function () {});
+      $('setPrompt').value = s.systemPrompt || '';
+      $('setRules').value = s.toolRules || '';
+      $('setExamples').value = s.behaviourExamples || '';
+      $('setSkillDirs').value = s.skillDirs || '';
+      skillOff = s.disabledSkills || [];
+      renderSkills(s.skills || []);
+      applyPromptPlaceholders();
+      $('setBack').className = 'open';
+      return s;
+    });
+  }
+  // Значения по умолчанию (промпт, правила, образцы) нужны кнопке «Сбросить по умолчанию»
+  // и подсказкам полей; приходят из /api/settings на текущем языке.
+  var defaults = { prompt: '', rules: '', examples: '' };
+  function applyPromptPlaceholders() {
+    $('setPrompt').placeholder = defaults.prompt;
+    $('setRules').placeholder = defaults.rules;
+    $('setExamples').placeholder = defaults.examples;
+  }
+  // Навыки: список найденных с галочкой; выключенные имена хранятся в skillOff и уходят в disabledSkills.
+  var skillOff = [];
+  function renderSkills(list) {
+    var box = $('setSkillList');
+    if (!list.length) { box.innerHTML = '<div class="hint" style="color:var(--dim);display:block">' + esc(I('ui.skillsNone')) + '</div>'; return; }
+    box.innerHTML = list.map(function (s, i) {
+      return '<div style="margin:3px 0"><label class="sw"><input type="checkbox" data-skill="' + i + '"' + (skillOff.indexOf(s.name) < 0 ? ' checked' : '') + '><span><b>' + esc(s.name) + '</b></span></label><div style="color:var(--dim);font-size:12px;margin-left:24px">' + esc(s.description) + '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('input[data-skill]'), function (cb) {
+      cb.onchange = function () {
+        var name = list[Number(cb.getAttribute('data-skill'))].name;
+        skillOff = skillOff.filter(function (n) { return n !== name; });
+        if (!cb.checked) skillOff.push(name);
+      };
+    });
+  }
+  $('setSkillDirs').onchange = function () {
+    fetch('/api/skills?dirs=' + encodeURIComponent($('setSkillDirs').value)).then(function (r) { return r.json(); }).then(function (d) { renderSkills(d.skills || []); }).catch(function () {});
+  };
+  function closeSettings() { $('setBack').className = ''; }
+  $('setBtn').onclick = function () { openSettings(''); };
+  $('setCancel').onclick = closeSettings;
+  // «Сбросить по умолчанию»: пустые поля = значения из i18n. Сохраняется отдельным запросом.
+  $('setPromptReset').onclick = function () {
+    $('setPrompt').value = '';
+    $('setRules').value = '';
+    $('setExamples').value = '';
+    setMsg(I('ui.promptReset'));
+    postJson('/api/settings', { systemPrompt: '', toolRules: '', behaviourExamples: '' }).then(function (r) {
+      if (r.ok) { setMsg(I('ui.promptReset') + ' — ' + I('ui.promptApplied'), 'ok'); poll(); }
+      else setMsg(r.data.error || I('ui.saveFailed'), 'err');
+    }).catch(function (e) { setMsg(I('ui.error') + ' ' + e.message, 'err'); });
+  };
+  // Смена языка в окне Настроек: сразу на экран, сохранение — вместе с «Сохранить».
+  $('setLang').onchange = function () { applyLang($('setLang').value, true); };
+  $('lang').onchange = function () {
+    var v = $('lang').value;
+    postJson('/api/settings', { language: v }).then(function (r) {
+      if (r.ok) applyLang(v, false);
+      else $('lang').value = currentLang;
+    }).catch(function () { $('lang').value = currentLang; });
+  };
+  // Перерисовать статические подписи окна на выбранный язык.
+  function applyLabels() {
+    document.documentElement.lang = currentLang;
+    document.title = I('meta.title');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (el) {
+      el.textContent = I(el.getAttribute('data-i18n'));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-title]'), function (el) {
+      el.title = I(el.getAttribute('data-i18n-title'));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-ph]'), function (el) {
+      el.placeholder = I(el.getAttribute('data-i18n-ph'));
+    });
+    applyPromptPlaceholders();
+    renderConns();
+    renderConnSelect();
+  }
+  // currentLang — язык, на котором отрисовано окно; словарь T приходит с сервером.
+  var currentLang = '__LANG_CODE__';
+  function applyLang(code, fromSettings) {
+    return fetch('/api/i18n?lang=' + encodeURIComponent(code)).then(function (r) { return r.json(); }).then(function (dict) {
+      T = dict;
+      currentLang = code;
+      if (!fromSettings) $('setLang').value = code;
+      applyLabels();
+    }).catch(function () {});
+  }
+  function parseHosts(text) {
+    var out = [];
+    text.split(/\r?\n/).forEach(function (line) {
+      line = line.trim();
+      if (!line) return;
+      var i = line.indexOf('=');
+      var alias = i > 0 ? line.slice(0, i).trim() : '';
+      var host = (i >= 0 ? line.slice(i + 1) : line).trim();
+      if (host) out.push({ alias: alias || host, host: host });
+    });
+    return out;
+  }
+  function parseWinHosts(text) {
+    var out = [];
+    text.split(/\r?\n/).forEach(function (line) {
+      line = line.trim();
+      var i = line.indexOf('=');
+      if (i <= 0) return;
+      var alias = line.slice(0, i).trim().toLowerCase();
+      var parts = line.slice(i + 1).trim().split(/\s+/);
+      if (parts.length < 2 || !parts[0]) return;
+      var transport = 'winrm', pve = '', vmid = '';
+      parts.slice(2).forEach(function (p) {
+        var m = /^(.+)\/(\d+)$/.exec(p);
+        if (m) { pve = m[1]; vmid = m[2]; } else transport = p;
+      });
+      var ent = { alias: alias, host: parts[0], user: parts[1], transport: transport };
+      if (pve && vmid) { ent.pve = pve; ent.vmid = vmid; }
+      out.push(ent);
+    });
+    return out;
+  }
+  var winState = {};
+  function showWinState() {
+    var a = $('setWinAlias').value;
+    var el = $('setWinPassState');
+    if (!a) { el.textContent = I('ui.winPassNoHosts'); el.style.color = 'var(--dim)'; return; }
+    el.textContent = winState[a] ? I('ui.winPassSet') : I('ui.winPassNotSet');
+    el.style.color = winState[a] ? 'var(--ok, #6c6)' : 'var(--dim)';
+  }
+  function renderWinAliases(list) {
+    var sel = $('setWinAlias');
+    var prev = sel.value;
+    sel.innerHTML = '';
+    winState = {};
+    list.forEach(function (h) {
+      winState[h.alias] = h.hasPass === true;
+      var o = document.createElement('option');
+      o.value = h.alias; o.textContent = h.alias;
+      sel.appendChild(o);
+    });
+    if (prev && winState[prev] !== undefined) sel.value = prev;
+    $('setWinPass').value = '';
+    showWinState();
+  }
+  $('setWinAlias').onchange = showWinState;
+  $('setWinPassSave').onclick = function () {
+    var a = $('setWinAlias').value, pw = $('setWinPass').value;
+    if (!a) { setMsg(I('ui.winPassNoHosts'), 'err'); return; }
+    if (!pw) { setMsg(I('ui.winPassEmpty'), 'err'); return; }
+    postJson('/api/winpass', { alias: a, password: pw }).then(function (r) {
+      $('setWinPass').value = '';
+      if (!r.ok) { setMsg(r.data.error || I('ui.winPassFail'), 'err'); return; }
+      winState[a] = r.data.hasPass === true;
+      showWinState();
+      setMsg(I('ui.winPassSaved'));
+    }).catch(function () { $('setWinPass').value = ''; setMsg(I('ui.winPassFail'), 'err'); });
+  };
+  $('setSave').onclick = function () {
+    var body = {
+      winHosts: parseWinHosts($('setWinHosts').value),
+      sshKey: $('setSsh').value,
+      sshUser: $('setSshUser').value, sshHosts: parseHosts($('setSshHosts').value),
+      language: $('setLang').value, systemPrompt: $('setPrompt').value, toolRules: $('setRules').value,
+      behaviourExamples: $('setExamples').value,
+      skillDirs: $('setSkillDirs').value, disabledSkills: skillOff,
+      autostart: $('setAutostart').checked,
+      workerConnectionId: $('setWorkerConn').value,
+      workerCheckMin: Number($('setWorkerCheck').value)
+    };
+    var list = conns.map(function (c) {
+      var o = { id: c.id || undefined, name: c.name, baseUrl: c.baseUrl, model: c.model, contextTokens: c.contextTokens || undefined, dailyLimit: c.dailyLimit };
+      if (typeof c.vision === 'boolean') o.vision = c.vision;
+      if (c.apiKey) o.apiKey = c.apiKey;
+      return o;
+    });
+    // активное подключение: id существующего или индекс в списке (для нового, у которого ещё нет id)
+    var ai = conns.indexOf(activeRef);
+    if (ai < 0) ai = 0;
+    var active = conns[ai] && conns[ai].id ? conns[ai].id : ai;
+    var hhmm = /^([01]?\d|2[0-3]):[0-5]\d$/;
+    if (!hhmm.test($('setNightFrom').value.trim()) || !hhmm.test($('setNightTo').value.trim())) { setMsg(I('ui.badTime'), 'err'); return; }
+    postJson('/api/night', { enabled: $('setNight').checked, from: $('setNightFrom').value.trim(), to: $('setNightTo').value.trim() }).catch(function () {});
+    setMsg(I('ui.saving'));
+    postJson('/api/connections', { connections: list, activeConnection: active }).then(function (cr) {
+      if (!cr.ok) { setMsg(cr.data.error || I('ui.saveFailed'), 'err'); return; }
+      return postJson('/api/settings', body).then(function (r) {
+        if (!r.ok) { setMsg(r.data.error || I('ui.saveFailed'), 'err'); return; }
+        var lang = r.data.language || body.language;
+        // Новый язык — подставить новый словарь и перерисовать окно до закрытия Настроек.
+        return applyLang(lang, false).then(function () {
+          $('lang').value = lang;
+          closeSettings();
+          setMsg(I('ui.languageSaved') + ' \u2014 ' + I('ui.promptApplied'), 'ok');
+          refreshChatConn();
+          poll();
+        });
+      });
+    }).catch(function (e) { setMsg(I('ui.error') + ' ' + e.message, 'err'); });
+  };
+  // из меню трея: #settings открывает настройки
+  var wantSettings = location.hash === '#settings';
+  if (wantSettings) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+  }
+  // первый запуск: LLM недоступна (ключ не обязателен)
+  fetch('/api/status').then(function (r) { return r.json(); }).then(function (st) {
+    if (wantSettings) return openSettings('');
+    if (st.llmState !== 'ok') return openSettings(I('ui.firstRunHint'));
+  }).catch(function () { if (wantSettings) openSettings(''); });
+  connect();
+  loadCurrent();
+  $('lang').value = currentLang;
+  $('setLang').value = currentLang;
+  applyLabels();
+  input.focus();
+})();
+</script>
+</body>
+</html>

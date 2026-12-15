@@ -69,6 +69,15 @@ npm run build          # dist\<профиль>\local-agent.exe и LocalAgent-Set
 - Сообщение владельца, «Стоп» или задача с телефона прерывают работу.
 - Плановые проверки исполнителей больше не показываются в чате; готовые отчёты исполнителей выводятся одной свёрнутой строкой.
 
+## Окно: чаты и работа (с версии 1.2.2)
+
+- Слева в окне только чаты; у каждого счётчики: ⚙ работают / ⚠ ждут вас / ✓ готово сегодня.
+- Справа панель «Работа» с вкладками Исполнители / Задачи / На утро для текущего чата. Панель сворачивается; в узком окне открывается поверх чата.
+- Завершённые исполнители в 00:00 переходят в «Архив». Завершённые задачи скрываются через 1 час.
+- Фоновые задачи принадлежат чату, который их запустил, и имеют короткое название.
+- 🔔 в шапке показывает всё, что ждёт владельца, по всем чатам.
+- Точки состояния: синяя пульсирующая — работает; оранжевая — ждёт вас; серая ✓ — готово; красная — ошибка.
+
 ## English
 
 Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server (llama.cpp, Ollama, LM Studio, ...). It reads and edits files, runs PowerShell commands, searches code and can optionally use SSH.
@@ -100,6 +109,15 @@ A switch in the chat header, set per chat: Normal / Enhanced / Continuous.
 - Continuous mode stops after 2 empty rounds, 120 min or 20 rounds (configurable in Settings → Agent).
 - An owner message, Stop or a phone task interrupts it.
 - Scheduled worker checks are no longer shown in the chat; finished worker reports are one collapsed line.
+
+## Window: chats and work (since 1.2.2)
+
+- The left column shows only chats, each with counters: ⚙ working / ⚠ waiting for you / ✓ done today.
+- The right panel «Work» has tabs Workers / Jobs / Morning for the current chat. It is collapsible; in a narrow window it opens as an overlay.
+- Finished workers move to «Archive» at 00:00. Finished jobs hide after 1 hour.
+- Background jobs belong to the chat that started them and have a short title.
+- 🔔 in the header lists everything waiting for the owner across chats.
+- State dots: blue pulsing — working, orange — waiting, grey ✓ — done, red — error.
 
 ## Лицензия / License
 

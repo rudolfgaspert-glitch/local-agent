@@ -435,5 +435,26 @@
     "budgetMin": "Budget di attenzione, min",
     "maxRounds": "Max giri di verifica",
     "setFailed": "Impossibile cambiare il livello di attenzione"
+  },
+  "work": {
+    "tabWorkers": "Esecutori",
+    "tabJobs": "Attività",
+    "tabMorning": "Per domattina",
+    "grpWorking": "In corso",
+    "grpAttention": "In attesa di te",
+    "grpDone": "Fatto oggi",
+    "grpArchive": "Archivio",
+    "empty": "Ancora niente",
+    "showHidden": "Mostra nascoste",
+    "noChat": "Senza chat",
+    "panelTitle": "Lavoro · {title}",
+    "cntWorking": "In corso",
+    "cntAttention": "In attesa di te",
+    "cntDone": "Fatto oggi",
+    "clearDone": "Cancella completate",
+    "collapse": "Comprimi pannello",
+    "panelToggle": "Pannello lavoro",
+    "bell": "In attesa di te",
+    "stateError": "Errore"
   }
 }

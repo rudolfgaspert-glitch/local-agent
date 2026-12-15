@@ -435,5 +435,26 @@
     "budgetMin": "Presupuesto de atención, min",
     "maxRounds": "Máx. rondas de revisión",
     "setFailed": "No se pudo cambiar el nivel de atención"
+  },
+  "work": {
+    "tabWorkers": "Ejecutores",
+    "tabJobs": "Tareas",
+    "tabMorning": "Para la mañana",
+    "grpWorking": "En marcha",
+    "grpAttention": "Esperan por ti",
+    "grpDone": "Hecho hoy",
+    "grpArchive": "Archivo",
+    "empty": "Todavía nada",
+    "showHidden": "Mostrar ocultas",
+    "noChat": "Sin chat",
+    "panelTitle": "Trabajo · {title}",
+    "cntWorking": "En marcha",
+    "cntAttention": "Esperan por ti",
+    "cntDone": "Hecho hoy",
+    "clearDone": "Limpiar terminadas",
+    "collapse": "Contraer panel",
+    "panelToggle": "Panel de trabajo",
+    "bell": "Esperan por ti",
+    "stateError": "Error"
   }
 }

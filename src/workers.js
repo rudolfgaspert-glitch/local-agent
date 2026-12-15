@@ -10,6 +10,7 @@ import { chatCompletion, extractText } from './llm.js'
 import { runAgentTurn, sanitizeHistory } from './agent.js'
 import { decide } from './policy.js'
 import { executeTool } from './tools.js'
+import { turnContext } from './jobs.js'
 
 const workersDir = () => path.join(appDataDir, 'workers')
 const morningFile = () => path.join(appDataDir, 'morning.json')
@@ -113,7 +114,7 @@ function writeMorning(list) {
 
 // ---------- представление ----------
 function view(rec) {
-  return { ...rec.w, pending: rec.inbox.length }
+  return { ...rec.w, archived: Boolean(rec.w.archivedAt), archivedAt: rec.w.archivedAt || null, pending: rec.inbox.length }
 }
 
 function setStatus(rec, status, extra = {}) {
@@ -121,6 +122,12 @@ function setStatus(rec, status, extra = {}) {
   rec.w.status = status
   Object.assign(rec.w, extra)
   if (status === 'running' || status === 'waiting') rec.w.hidden = false
+  if (['done', 'failed', 'stopped'].includes(status)) {
+    if (prev !== status || !rec.w.finishedAt) rec.w.finishedAt = new Date().toISOString()
+  } else {
+    rec.w.finishedAt = null
+    rec.w.archivedAt = null // повторный запуск снимает архив
+  }
   persist(rec, { history: false })
   try { hooks.emit('worker_update', view(rec)) } catch { /* ignore */ }
   if ((status === 'done' || status === 'failed') && prev !== status) fireFinished(rec)
@@ -403,7 +410,7 @@ async function loop(rec, gen) {
     const signal = AbortSignal.any([rec.ac.signal, turnAc.signal])
     const lenBefore = rec.history.length
     try {
-      await runAgentTurn(msg, rec.history, {
+      await turnContext.run({ chatId: rec.w.parentChatId || null }, () => runAgentTurn(msg, rec.history, {
         conn,
         cwd: rec.w.cwd,
         turnMode: rec.w.turnMode || '',
@@ -433,7 +440,7 @@ async function loop(rec, gen) {
         onTool: (name, args) => logLine(rec, `инструмент: ${name} ${clip(args, 200)}`),
         onToolResult: (name, result) => logLine(rec, `результат: ${name} ${clip(result, 200)}`),
         onTodo: (todo) => logLine(rec, `todo: ${clip(todo, 200)}`)
-      })
+      }))
       attempt = 0
       fiveHundreds = 0
       retryMsg = null
@@ -703,6 +710,105 @@ export function hideFinishedWorkers() {
   return { ok: true, removed }
 }
 
+// ---------- архив: готовые исполнители уходят в архив в 00:00 по местному времени ----------
+const ARCHIVABLE = ['done', 'stopped'] // accepted = done с acceptedAt
+
+export function localMidnight(now = Date.now()) {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+function finishTimeOf(w) {
+  return Date.parse(w.finishedAt || '') || Date.parse(w.acceptedAt || '') || Date.parse(w.updatedAt || '') || 0
+}
+
+// Архивирует готовых, завершившихся до последней местной полуночи. Работающие/ждущие/на паузе/упавшие — никогда.
+export function archiveSweep(now = Date.now()) {
+  const midnight = localMidnight(now)
+  const archived = []
+  for (const rec of records.values()) {
+    const w = rec.w
+    if (w.archivedAt || !ARCHIVABLE.includes(w.status)) continue
+    if (finishTimeOf(w) >= midnight) continue
+    w.archivedAt = new Date(now).toISOString()
+    persist(rec, { history: false })
+    archived.push(w.id)
+    try { hooks.emit('worker_update', view(rec)) } catch { /* ignore */ }
+  }
+  return archived
+}
+
+let archiveTimer = null
+export function startArchiveTimer(nowFn = Date.now) {
+  try { archiveSweep(nowFn()) } catch (err) { try { hooks.log(`archive: ${String(err?.message || err)}`) } catch { /* ignore */ } }
+  if (archiveTimer) clearInterval(archiveTimer)
+  archiveTimer = setInterval(() => {
+    try { archiveSweep(nowFn()) } catch (err) { try { hooks.log(`archive: ${String(err?.message || err)}`) } catch { /* ignore */ } }
+  }, 60000)
+  archiveTimer.unref?.()
+  return archiveTimer
+}
+
+// «Очистить готовые»: архивировать готовых сразу (только этого чата, если задан chatId).
+export function archiveFinishedWorkers(chatId = null, now = Date.now()) {
+  const removed = []
+  for (const rec of records.values()) {
+    const w = rec.w
+    if (w.hidden || w.archivedAt || !FINISHED.includes(w.status)) continue
+    if (chatId && w.parentChatId !== chatId) continue
+    w.archivedAt = new Date(now).toISOString()
+    persist(rec, { history: false })
+    removed.push(w.id)
+    try { hooks.emit('worker_update', view(rec)) } catch { /* ignore */ }
+  }
+  return { ok: true, removed }
+}
+
+// ---------- счётчики чата и общий список «ждёт владельца» ----------
+const COUNT_ATTN = ['waiting', 'paused', 'failed']
+
+// Исполнители, у которых уже есть свой пункт ask/approve: отдельный пункт «worker» не нужен (без двойного счёта).
+function pendingWorkerIds(attention) {
+  const ids = new Set()
+  for (const a of attention) if ((a.kind === 'ask' || a.kind === 'approve') && a.workerId) ids.add(a.workerId)
+  return ids
+}
+
+// attention: пункты ask/approve/morning с chatId (см. gui.js collectAttention).
+export function computeChatCounts(chatId, { workers = [], jobs = [], attention = [], now = Date.now() } = {}) {
+  const midnight = localMidnight(now)
+  let working = 0, attn = 0, doneToday = 0
+  const blocked = pendingWorkerIds(attention)
+  for (const w of workers) {
+    if ((w.parentChatId || null) !== chatId) continue
+    if (w.status === 'running') working += 1
+    else if (COUNT_ATTN.includes(w.status)) { if (!blocked.has(w.id)) attn += 1 }
+    else if (ARCHIVABLE.includes(w.status) && !w.archivedAt && finishTimeOf(w) >= midnight) doneToday += 1
+  }
+  for (const j of jobs) {
+    if ((j.chatId || null) !== chatId || j.hidden) continue
+    if (j.status === 'running') working += 1
+    else if (j.endedAt && j.endedAt >= midnight) doneToday += 1
+  }
+  for (const a of attention) if ((a.chatId || null) === chatId) attn += 1
+  return { working, attention: attn, doneToday }
+}
+
+export function buildAttentionAll({ workers = [], jobs = [], attention = [] } = {}) {
+  const items = attention.map((a) => ({ kind: a.kind, id: a.id, chatId: a.chatId || null, text: String(a.text ?? ''), ...(a.workerId ? { workerId: a.workerId } : {}) }))
+  const blocked = pendingWorkerIds(attention)
+  for (const w of workers) {
+    if (!COUNT_ATTN.includes(w.status) || blocked.has(w.id)) continue
+    items.push({ kind: 'worker', id: w.id, workerId: w.id, chatId: w.parentChatId || null, text: `${w.title || w.id} (${w.status})` })
+  }
+  for (const j of jobs) {
+    if (j.chatId || j.hidden || !['running', 'failed'].includes(j.status)) continue
+    items.push({ kind: 'job', id: j.id, chatId: null, text: `${j.title || j.command} (${j.status})` })
+  }
+  return { total: items.length, items }
+}
+
 export function listWorkers() {
   return [...records.values()].filter((rec) => !rec.w.hidden).map(view).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
 }
@@ -801,6 +907,7 @@ export function acceptWorker(id, note) {
     rec.started = false
     persist(rec)
     rec.w.status = 'done'
+    rec.w.finishedAt = new Date().toISOString()
     persist(rec, { history: false })
     try { hooks.emit('worker_update', view(rec)) } catch { /* ignore */ }
   } else {
@@ -843,7 +950,7 @@ export async function resolveMorning(itemId, allow) {
       if (allow) out.prefill = `Сделай: ${item.title}\n${item.details || ''}`.trimEnd()
       else { try { hooks.chatReject(item.chatId, item.title) } catch { /* ignore */ } }
     } else if (allow) {
-      const result = await executeTool(item.tool, item.args, undefined, { cwd: item.cwd || process.cwd() })
+      const result = await executeTool(item.tool, item.args, undefined, { cwd: item.cwd || process.cwd(), chatId: item.chatId || null })
       const text = `утром разрешено: ${item.tool} → ${clip(result, 300)}`
       try { hooks.chatNote(item.chatId, text) } catch { /* ignore */ }
       out.text = text
@@ -855,7 +962,7 @@ export async function resolveMorning(itemId, allow) {
   if (rec) {
     let text
     if (allow) {
-      const result = await executeTool(item.tool, item.args, undefined, { cwd: rec.w.cwd })
+      const result = await executeTool(item.tool, item.args, undefined, { cwd: rec.w.cwd, chatId: rec.w.parentChatId || null })
       text = `Разрешено: ${item.tool} → ${clip(result, 2000)}`
     } else {
       text = `Отклонено: ${item.tool}`

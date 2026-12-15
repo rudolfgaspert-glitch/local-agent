@@ -435,5 +435,26 @@
     "budgetMin": "Aufmerksamkeitsbudget, Min.",
     "maxRounds": "Max. Prüfrunden",
     "setFailed": "Aufmerksamkeitsstufe konnte nicht geändert werden"
+  },
+  "work": {
+    "tabWorkers": "Ausführende",
+    "tabJobs": "Aufgaben",
+    "tabMorning": "Für morgen früh",
+    "grpWorking": "Arbeiten",
+    "grpAttention": "Warten auf Sie",
+    "grpDone": "Heute erledigt",
+    "grpArchive": "Archiv",
+    "empty": "Noch nichts",
+    "showHidden": "Ausgeblendete anzeigen",
+    "noChat": "Ohne Chat",
+    "panelTitle": "Arbeit · {title}",
+    "cntWorking": "Arbeiten",
+    "cntAttention": "Warten auf Sie",
+    "cntDone": "Heute erledigt",
+    "clearDone": "Erledigte entfernen",
+    "collapse": "Panel einklappen",
+    "panelToggle": "Arbeitspanel",
+    "bell": "Warten auf Sie",
+    "stateError": "Fehler"
   }
 }

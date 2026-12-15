@@ -435,5 +435,26 @@
     "budgetMin": "Бюджет внимания, мин",
     "maxRounds": "Макс. кругов проверки",
     "setFailed": "Не удалось сменить уровень внимания"
+  },
+  "work": {
+    "tabWorkers": "Исполнители",
+    "tabJobs": "Задачи",
+    "tabMorning": "На утро",
+    "grpWorking": "Работают",
+    "grpAttention": "Ждут вас",
+    "grpDone": "Готово сегодня",
+    "grpArchive": "Архив",
+    "empty": "Пока ничего",
+    "showHidden": "Показать скрытые",
+    "noChat": "Без чата",
+    "panelTitle": "Работа · {title}",
+    "cntWorking": "Работают",
+    "cntAttention": "Ждут вас",
+    "cntDone": "Готово сегодня",
+    "clearDone": "Очистить готовые",
+    "collapse": "Свернуть панель",
+    "panelToggle": "Панель «Работа»",
+    "bell": "Ждут вас",
+    "stateError": "Ошибка"
   }
 }

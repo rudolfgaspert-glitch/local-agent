@@ -435,5 +435,26 @@
     "budgetMin": "Attention budget, min",
     "maxRounds": "Max review rounds",
     "setFailed": "Could not change the attention level"
+  },
+  "work": {
+    "tabWorkers": "Workers",
+    "tabJobs": "Tasks",
+    "tabMorning": "Morning",
+    "grpWorking": "Working",
+    "grpAttention": "Waiting for you",
+    "grpDone": "Done today",
+    "grpArchive": "Archive",
+    "empty": "Nothing yet",
+    "showHidden": "Show hidden",
+    "noChat": "No chat",
+    "panelTitle": "Work · {title}",
+    "cntWorking": "Working",
+    "cntAttention": "Waiting for you",
+    "cntDone": "Done today",
+    "clearDone": "Clear finished",
+    "collapse": "Collapse panel",
+    "panelToggle": "Work panel",
+    "bell": "Waiting for you",
+    "stateError": "Error"
   }
 }

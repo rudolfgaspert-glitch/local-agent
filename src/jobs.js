@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
 
 export const PS_PREFIX =
   "$ProgressPreference = 'SilentlyContinue'; " +
@@ -143,7 +144,17 @@ function tailLines(file, n) {
   }
 }
 
-export function startJob(command, cwd) {
+// Чат текущего хода: задаётся в gui.js / workers.js вокруг runAgentTurn; job_start берёт chatId отсюда.
+export const turnContext = new AsyncLocalStorage()
+
+const JOB_HIDE_AFTER_MS = 3600000
+
+export function defaultJobTitle(command) {
+  const text = String(command ?? '').split(PS_PREFIX).join('').replace(/\s+/g, ' ').trim()
+  return text.length > 50 ? text.slice(0, 50) + '…' : text
+}
+
+export function startJob(command, cwd, { chatId = null, title = '' } = {}) {
   fs.mkdirSync(jobsDir(), { recursive: true })
   counter += 1
   const id = `j${counter}`
@@ -160,8 +171,9 @@ export function startJob(command, cwd) {
   } finally {
     fs.closeSync(fd)
   }
+  const cleanTitle = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || defaultJobTitle(command)
   const job = {
-    id, command: String(command), startedAt: Date.now(), endedAt: null,
+    id, command: String(command), title: cleanTitle, chatId: typeof chatId === 'string' && chatId ? chatId : null, cleared: false, startedAt: Date.now(), endedAt: null,
     exitCode: null, status: 'running', logFile, child, tracker: createTracker(child.pid)
   }
   jobs.set(id, job)
@@ -178,14 +190,22 @@ export function startJob(command, cwd) {
     try { fs.appendFileSync(logFile, `\nошибка запуска: ${err.message}\n`) } catch { /* ignore */ }
     end(-1)
   })
-  return { id, status: job.status }
+  return { id, status: job.status, title: job.title }
 }
 
-function view(job, withLog) {
-  const end = job.endedAt || Date.now()
+function isHidden(job, now) {
+  if (job.status === 'running') return false
+  return Boolean(job.cleared) || (Boolean(job.endedAt) && now - job.endedAt > JOB_HIDE_AFTER_MS)
+}
+
+function view(job, withLog, now = Date.now()) {
+  const end = job.endedAt || now
   const v = {
     id: job.id,
     command: job.command,
+    title: job.title || defaultJobTitle(job.command),
+    chatId: job.chatId || null,
+    hidden: isHidden(job, now),
     status: job.status,
     startedAt: job.startedAt,
     endedAt: job.endedAt,
@@ -213,8 +233,10 @@ export async function stopJob(id) {
   return view(job, true)
 }
 
-export function listJobs() {
-  return [...jobs.values()].map((j) => view(j, false))
+// По умолчанию скрытые (завершены больше часа назад или очищены) не отдаются; { all: true } возвращает всё.
+export function listJobs({ all = false, now = Date.now() } = {}) {
+  const list = [...jobs.values()].map((j) => view(j, false, now))
+  return all ? list : list.filter((j) => !j.hidden)
 }
 
 // Убрать из списка только завершённые (лог-файл остаётся на диске).
@@ -226,9 +248,15 @@ export function removeJob(id) {
   return { ok: true, removed: [job.id] }
 }
 
-export function clearFinishedJobs() {
+// Скрывает завершённые задачи (данные и лог остаются; видны через ?all=1). chatId: только задачи этого чата.
+export function clearFinishedJobs(chatId = null) {
   const removed = []
-  for (const [id, job] of jobs) if (job.status !== 'running') { jobs.delete(id); removed.push(id) }
+  for (const [id, job] of jobs) {
+    if (job.status === 'running' || job.cleared) continue
+    if (chatId && job.chatId !== chatId) continue
+    job.cleared = true
+    removed.push(id)
+  }
   return { ok: true, removed }
 }
 

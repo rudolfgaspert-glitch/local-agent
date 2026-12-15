@@ -435,5 +435,26 @@
     "budgetMin": "关注预算（分钟）",
     "maxRounds": "最大复查轮数",
     "setFailed": "无法更改关注度"
+  },
+  "work": {
+    "tabWorkers": "执行者",
+    "tabJobs": "任务",
+    "tabMorning": "待明早处理",
+    "grpWorking": "进行中",
+    "grpAttention": "等你处理",
+    "grpDone": "今日完成",
+    "grpArchive": "归档",
+    "empty": "暂无内容",
+    "showHidden": "显示已隐藏",
+    "noChat": "无对话",
+    "panelTitle": "工作 · {title}",
+    "cntWorking": "进行中",
+    "cntAttention": "等你处理",
+    "cntDone": "今日完成",
+    "clearDone": "清除已完成",
+    "collapse": "收起面板",
+    "panelToggle": "工作面板",
+    "bell": "等你处理",
+    "stateError": "错误"
   }
 }

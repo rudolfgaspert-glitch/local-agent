@@ -15,8 +15,8 @@ import { runSetup, detectSetupMode } from './setup.js'
 import { findAppBrowser, openAppWindow } from './browser.js'
 import { runAgentTurn, defaultToolRules } from './agent.js'
 import { decide } from './policy.js'
-import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs } from './jobs.js'
-import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, hideFinishedWorkers, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
+import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs, turnContext } from './jobs.js'
+import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, archiveFinishedWorkers, startArchiveTimer, computeChatCounts, buildAttentionAll, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
 import { newChat, saveChat, loadChat, listChats, trashChat } from './chats.js'
 import { logTurn } from './memcenter.js'
 import { saveSecret, deleteSecret, listSecrets, refreshSecretCache } from './secrets.js'
@@ -605,7 +605,7 @@ async function startTurn(message, turnOpts = {}) {
   const emit = (event, data) => { if (!turn.detached) broadcast(event, data) }
   let turnFailed = false
   try {
-    const result = await runAgentTurn(message, history, {
+    const result = await turnContext.run({ chatId: turnChatId }, () => runAgentTurn(message, history, {
       signal,
       turnMode,
       ...(turnMode === 'phone' ? { cwd: PHONE_WORK } : {}),
@@ -658,7 +658,7 @@ async function startTurn(message, turnOpts = {}) {
           broadcast('approve_request', { id, name, args })
         })
       }
-    })
+    }))
     if (turn.detached) return
     flushDeltas()
     broadcast('reply', { text: result.text, reasoning: result.reasoning, iterations: result.iterations })
@@ -807,7 +807,8 @@ function postSummary(s, reason) {
     `Проверка завершена: кругов ${s.rounds}, исправлено ${s.fixed}, предложено ${s.proposed} (в «На утро»)${s.deferred ? `, отложено вызовов: ${s.deferred}` : ''}, причина: ${why}`,
     `Review finished: rounds ${s.rounds}, fixed ${s.fixed}, proposed ${s.proposed} (in "Morning")${s.deferred ? `, deferred calls: ${s.deferred}` : ''}, reason: ${why}`)
   chatNote(s.chatId, text, true)
-  broadcast('review_summary', { chatId: s.chatId, text })
+  // сводка относится к чату серии: если он не текущий, chatNote уже записал её на диск и отправил chat_note с chatId
+  if (chat && chat.id === s.chatId) broadcast('review_summary', { chatId: s.chatId, text })
   if (settings.phoneLinkEnabled === true && typeof settings.phoneChatId === 'string' && settings.phoneChatId) phoneSend('notice', settings.phoneChatId, redactSecrets(text).slice(0, 500))
 }
 function flushEnded() {
@@ -964,6 +965,12 @@ function getStatus() {
     .filter((w) => !['done', 'stopped'].includes(w.status))
     .slice(0, 30)
     .map((w) => ({ id: w.id, title: w.title, state: w.status, parentChatId: w.parentChatId || null }))
+  const attention = collectAttention(ws)
+  return { mode: settings.mode, busy, phoneChatId: typeof settings.phoneChatId === 'string' ? settings.phoneChatId : null, chats, workers, attention }
+}
+
+// Всё, что ждёт владельца: вопросы, подтверждения, пункты «На утро» (с chatId чата, у исполнителей — его parentChatId).
+function collectAttention(ws) {
   const attention = []
   const live = new Set([...pendingAnswers.keys(), ...pendingApprovals.keys(), ...workerApprovals.keys()])
   for (const id of attentionInfo.keys()) if (!live.has(id)) attentionInfo.delete(id)
@@ -974,14 +981,47 @@ function getStatus() {
   for (const id of [...pendingApprovals.keys(), ...workerApprovals.keys()]) {
     const i = attentionInfo.get(id) || {}
     const w = i.workerId ? ws.find((x) => x.id === i.workerId) : null
-    attention.push({ kind: 'approve', id, chatId: w ? (w.parentChatId || null) : (i.chatId || null), text: clipText(`${i.name || ''} ${typeof i.args === 'string' ? i.args : JSON.stringify(i.args ?? '')}`.trim(), 500), phoneAllowed: false })
+    attention.push({ kind: 'approve', id, chatId: w ? (w.parentChatId || null) : (i.chatId || null), text: clipText(`${i.name || ''} ${typeof i.args === 'string' ? i.args : JSON.stringify(i.args ?? '')}`.trim(), 500), ...(i.workerId ? { workerId: i.workerId } : {}), phoneAllowed: false })
   }
   for (const m of listMorning()) {
     const w = ws.find((x) => x.id === m.workerId)
     const mtext = m.kind === 'proposal' ? String(m.title || '') : `${m.tool || ''} ${typeof m.args === 'string' ? m.args : JSON.stringify(m.args ?? '')}`.trim()
     attention.push({ kind: 'morning', id: m.id, chatId: m.chatId || (w ? (w.parentChatId || null) : null), text: clipText(mtext, 500), phoneAllowed: false })
   }
-  return { mode: settings.mode, busy, phoneChatId: typeof settings.phoneChatId === 'string' ? settings.phoneChatId : null, chats, workers, attention }
+  return attention
+}
+
+// ---------- счётчики чатов и общий список внимания (SSE chat_counts / attention_all) ----------
+let lastCounts = new Map() // chatId -> JSON счётчиков
+let lastAttentionTotal = -1
+
+function countsInput() {
+  const ws = listWorkers()
+  return { workers: ws, jobs: listJobs(), attention: collectAttention(ws), now: Date.now() }
+}
+
+function countsFor(ids, input = countsInput()) {
+  const out = new Map()
+  for (const id of ids) out.set(id, computeChatCounts(id, input))
+  return out
+}
+
+function updateCounts() {
+  const input = countsInput()
+  const ids = new Set([...cachedChats().map((c) => c.id), ...lastCounts.keys()])
+  if (chat) ids.add(chat.id)
+  const now = countsFor(ids, input)
+  for (const [id, c] of now) {
+    const key = JSON.stringify(c)
+    const prev = lastCounts.get(id) || JSON.stringify({ working: 0, attention: 0, doneToday: 0 })
+    if (key !== prev) for (const res of clients) send(res, 'chat_counts', { id, counts: c })
+    lastCounts.set(id, key)
+  }
+  const total = buildAttentionAll(input).total
+  if (total !== lastAttentionTotal) {
+    if (lastAttentionTotal !== -1 || total > 0) for (const res of clients) send(res, 'attention_all', { total })
+    lastAttentionTotal = total
+  }
 }
 
 function phoneAnswer(askId, value) {
@@ -1227,9 +1267,16 @@ async function handle(req, res) {
   const route = `${req.method} ${url.pathname}`
 
   try {
-    if (url.pathname === '/api/jobs' && req.method === 'GET') return json(res, 200, { jobs: listJobs() })
-    if (url.pathname === '/api/jobs/clear' && req.method === 'POST') return json(res, 200, clearFinishedJobs())
-    if (url.pathname === '/api/workers/clear' && req.method === 'POST') return json(res, 200, hideFinishedWorkers())
+    if (url.pathname === '/api/jobs' && req.method === 'GET') return json(res, 200, { jobs: listJobs({ all: url.searchParams.get('all') === '1' }) })
+    if (url.pathname === '/api/jobs/clear' && req.method === 'POST') {
+      const body = await readBody(req)
+      return json(res, 200, clearFinishedJobs(typeof body.chatId === 'string' && body.chatId ? body.chatId : null))
+    }
+    if (url.pathname === '/api/workers/clear' && req.method === 'POST') {
+      const body = await readBody(req)
+      return json(res, 200, archiveFinishedWorkers(typeof body.chatId === 'string' && body.chatId ? body.chatId : null))
+    }
+    if (url.pathname === '/api/attention-all' && req.method === 'GET') return json(res, 200, buildAttentionAll(countsInput()))
     const jm = /^\/api\/jobs\/(\w+)(\/stop|\/remove)?$/.exec(url.pathname)
     if (jm) {
       if (jm[2] === '/remove' && req.method === 'POST') {
@@ -1611,6 +1658,8 @@ async function handle(req, res) {
         noClientsSince = null
         send(res, 'busy', busy)
         for (const [id, st] of lastStates) if (st !== 'idle') send(res, 'chat_state', { id, state: st })
+        for (const [id, key] of lastCounts) { const c = JSON.parse(key); if (c.working || c.attention || c.doneToday) send(res, 'chat_counts', { id, counts: c }) }
+        if (lastAttentionTotal > 0) send(res, 'attention_all', { total: lastAttentionTotal })
         send(res, 'todo', Array.isArray(chat.todo) ? chat.todo : [])
         setTimeout(deliverPending, 500) // недоставленные отчёты (например, после перезапуска)
         req.on('close', () => {
@@ -1708,7 +1757,9 @@ async function handle(req, res) {
       }
       case 'GET /api/chats': {
         updateStates()
-        return json(res, 200, { chats: listChats().map((c) => ({ ...c, state: chatStateOf(c.id), attention: attentionOf(c.id) })), currentId: chat.id })
+        const all = listChats()
+        const counts = countsFor(all.map((c) => c.id))
+        return json(res, 200, { chats: all.map((c) => ({ ...c, state: chatStateOf(c.id), attention: attentionOf(c.id), counts: counts.get(c.id) })), currentId: chat.id })
       }
       case 'POST /api/focus': {
         const body = await readBody(req)
@@ -1868,6 +1919,7 @@ if (SETUP_MODE) {
     requestApproval: workerRequestApproval
   })
   resumeAllOnStart()
+  startArchiveTimer()
   setInterval(() => { try { checkWorkersTick() } catch (e) { log('проверка исполнителей: ' + (e?.message || e)) } }, 60000).unref?.()
   if (!NO_WINDOW) {
     try {
@@ -1898,7 +1950,7 @@ if (SETUP_MODE) {
     if (!tray) log('трей недоступен, работаем без него')
   }
   if (!TRAY_MODE) openWindow()
-  setInterval(() => { try { updateStates() } catch { /* ignore */ } }, 1000).unref?.()
+  setInterval(() => { try { updateStates(); updateCounts() } catch { /* ignore */ } }, 1000).unref?.()
   if (tray) setInterval(() => { try { tray.setStatus(activeCount()); tray.setBlink(computeNeedBlink()) } catch { /* ignore */ } }, 1000).unref?.()
   if (!NO_WINDOW && !TRAY_MODE) {
     setInterval(() => {

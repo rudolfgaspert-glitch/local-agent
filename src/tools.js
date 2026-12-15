@@ -6,7 +6,7 @@ import { config, getWinPass } from './config.js'
 import { reviewEditAllowed } from './policy.js'
 import { t } from './i18n/index.js'
 import * as screen from './screen.js'
-import { PS_PREFIX, createTracker, startJob, jobStatus, stopJob, listJobs } from './jobs.js'
+import { PS_PREFIX, createTracker, startJob, jobStatus, stopJob, listJobs, turnContext } from './jobs.js'
 import { useSkill } from './skills.js'
 import { memSearch, memLs, memRead, memWrite } from './memcenter.js'
 
@@ -497,10 +497,11 @@ const memoryRemove = ({ text }) => {
   return { ok: true, removed: hits[0] }
 }
 
-const jobStart = ({ command }, signal, ctx, base) => {
+const jobStart = ({ command, title }, signal, ctx, base) => {
   if (!command || typeof command !== 'string') return { error: 'command обязателен' }
   try {
-    return startJob(command, base)
+    const chatId = (ctx && typeof ctx.chatId === 'string' && ctx.chatId) || turnContext.getStore()?.chatId || null
+    return startJob(command, base, { chatId, title: typeof title === 'string' ? title : '' })
   } catch (err) {
     return { error: String(err.message || err) }
   }
@@ -839,7 +840,10 @@ const baseToolDefinitions = [
       description: 'Запустить фоновую задачу PowerShell и сразу вернуть id. Используй для всего, что может идти дольше ~1 минуты (массовые проверки URL, загрузки, сканирования). После запуска ответь пользователю, что задача запущена; статус смотри через job_status не чаще раза в ~30 с. Не жди в цикле через Start-Sleep: завершай ход и предложи пользователю спросить статус позже.',
       parameters: {
         type: 'object',
-        properties: { command: { type: 'string', description: 'Команда PowerShell.' } },
+        properties: {
+          command: { type: 'string', description: 'Команда PowerShell.' },
+          title: { type: 'string', description: 'Короткое человеческое название задачи (до 80 символов), например «Проверка ссылок каталога». Показывается владельцу вместо сырой команды.' }
+        },
         required: ['command']
       }
     }

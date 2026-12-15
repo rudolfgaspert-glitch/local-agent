@@ -35,17 +35,48 @@
   .sdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
   .sdot.working { background: #4c9aff; animation: sdotPulse 1.2s ease-in-out infinite; }
   .sdot.attention { background: #ff9f2e; }
-  .sdot.done { background: #3fb950; }
+  .sdot.done { background: none; width: auto; height: auto; border-radius: 0; color: #8a919e; font-size: 11px; line-height: 1; margin-right: 5px; }
+  .sdot.done::before { content: "\2713"; }
+  .sdot.error { background: #ef5350; }
+  .chatItem .t { display: flex; align-items: center; }
+  .chatItem .t .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .chatItem .cn { display: flex; gap: 6px; flex: none; margin-left: 4px; font-size: 11px; }
+  .chatItem .cn span { cursor: pointer; color: var(--dim); padding: 0 2px; border-radius: 4px; }
+  .chatItem .cn span:hover { background: #343c4f; color: var(--text); }
+  .chatItem .cn .c-w { color: #4c9aff; } .chatItem .cn .c-a { color: #ff9f2e; }
+  .chatItem:hover .cn { visibility: hidden; }
+  #work { width: 320px; flex: none; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #work.collapsed { display: none; }
+  #work .wh { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+  #work .wh .wtl { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #work .wh button { padding: 0 8px; }
+  #wTabs { display: flex; border-bottom: 1px solid var(--line); }
+  #wTabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 6px 4px; font-size: 12.5px; color: var(--dim); border-bottom: 2px solid transparent; }
+  #wTabs button.on { color: var(--text); border-bottom-color: var(--acc); }
+  #wBody { flex: 1; overflow-y: auto; padding: 8px; }
+  #wBody .wgt { color: var(--dim); font-size: 12px; margin: 6px 0 4px; cursor: default; user-select: none; }
+  #wBody .wgt.fold { cursor: pointer; }
+  #wBody .wtools { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+  #wBody .wtools button { padding: 0 8px; font-size: 12px; }
+  #wBody .wempty { color: var(--dim); padding: 12px 4px; }
+  .job .jt.ttl { font-family: inherit; }
+  .job .jc { display: none; margin-top: 2px; font: 11px/1.35 Consolas, "Cascadia Mono", monospace; color: var(--dim); white-space: pre-wrap; word-break: break-all; }
+  .job.open .jc { display: block; }
+  #bellWrap { position: relative; }
+  #bell { padding: 4px 10px; }
+  #bell .bn { background: #ff9f2e; color: #14161a; border-radius: 8px; padding: 0 6px; font-size: 11px; margin-left: 4px; font-weight: 600; }
+  #bellMenu { display: none; position: absolute; right: 0; top: 100%; margin-top: 4px; width: 340px; max-width: 94vw; max-height: 70vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; z-index: 55; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  #bellMenu.open { display: block; }
+  #bellMenu .bg { color: var(--dim); font-size: 12px; margin: 6px 0 4px; }
+  #bellMenu .bi { padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; overflow-wrap: anywhere; }
+  #bellMenu .bi:hover { background: #262b36; }
+  #bellMenu .bi.plain { cursor: default; }
+  #bellMenu .bi.plain:hover { background: none; }
+  @media (max-width: 900px) { #work { position: fixed; right: 0; top: 0; bottom: 0; z-index: 50; width: min(320px, 100vw); box-shadow: -6px 0 20px rgba(0,0,0,.5); } }
   @keyframes sdotPulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-  .wgrp { margin: 0 0 4px 14px; font-size: 12px; }
-  .wgrp .wgh { color: var(--dim); cursor: pointer; padding: 2px 4px; user-select: none; }
-  .wgrp .wgi { padding: 2px 4px 2px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wgrp .wgi:hover { background: #262b36; border-radius: 4px; }
   .chatItem .d { color: var(--dim); font-size: 11.5px; }
   .chatItem .x { display: none; position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; line-height: 16px; padding: 0; text-align: center; font-size: 14px; }
   .chatItem:hover .x { display: block; }
-  #jobsBox { border-top: 1px solid var(--line); padding-top: 6px; max-height: 40%; overflow-y: auto; }
-  #jobsBox .jh { color: var(--dim); font-size: 12px; margin-bottom: 4px; }
   .job { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; margin-bottom: 4px; font-size: 12px; cursor: pointer; }
   .job .jt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: Consolas, "Cascadia Mono", monospace; }
   .job .js { display: flex; justify-content: space-between; align-items: center; color: var(--dim); }
@@ -136,7 +167,6 @@
   .wk .wt { padding-right: 16px; }
   .wk { position: relative; }
   .wk .xbtn { position: absolute; top: 2px; right: 2px; }
-  #clearDone { display: none; float: right; padding: 0 6px; font-size: 11px; }
   #plan .ph { color: var(--dim); font-size: 12px; margin-bottom: 2px; }
   #plan .pi.done { color: var(--dim); text-decoration: line-through; }
   .ver { color: #6b7280; font-size: 11px; font-weight: 400; margin-left: 4px; }
@@ -207,6 +237,8 @@
       <button type="button" class="segb" data-level="continuous" aria-pressed="false"><i class="sd sd-c"></i><span class="sl" data-i18n="attention.continuous">Непрерывное</span></button>
     </span>
   </span>
+  <span id="bellWrap"><button id="bell" type="button" data-i18n-title="work.bell" title="Ждут вас">&#128276;<span class="bn" id="bellN" style="display:none">0</span></button><div id="bellMenu"></div></span>
+  <button id="panelBtn" type="button" data-i18n-title="work.panelToggle" title="Работа">&#9881;</button>
   <button id="setBtn" data-i18n="ui.settings">⚙ Настройки</button>
 </header>
 
@@ -345,9 +377,6 @@
 <aside id="side">
   <button class="primary" id="newChat" data-i18n="ui.newChat">+ Новый чат</button>
   <div id="chatList"></div>
-  <div id="jobsBox" style="display:none"><div class="jh"><span data-i18n="ui.jobs">Задачи</span> <button id="clearDone" data-i18n="ui.clearDone">Очистить готовые</button></div>
-    <div id="morningBox" style="display:none"><div class="jh" data-i18n="ui.morning">На утро</div><div id="morningList"></div></div>
-    <div id="workerList"></div><div id="jobList"></div></div>
 </aside>
 <div id="main">
 <div id="banner" data-i18n="ui.stopped">связь с программой потеряна</div>
@@ -369,6 +398,11 @@
   </div>
 </footer>
 </div>
+<aside id="work" class="collapsed">
+  <div class="wh"><span class="wtl" id="wTitle"></span><button id="wClose" type="button" data-i18n-title="work.collapse" title="Свернуть">&#10095;</button></div>
+  <div id="wTabs"></div>
+  <div id="wBody"></div>
+</aside>
 </div>
 
 <script>
@@ -811,6 +845,14 @@
       if (wvId === d.id) scheduleWorkerView();
     });
     es.addEventListener('morning_update', function () { pollMorning(); });
+    es.addEventListener('chat_counts', function (e) {
+      try {
+        var d = JSON.parse(e.data);
+        chatsData.forEach(function (c) { if (c.id === d.id) c.counts = d.counts; });
+        renderChatList();
+      } catch (err) { /* ignore */ }
+    });
+    es.addEventListener('attention_all', function () { pollAttAll(); });
     es.addEventListener('review_state', function (e) {
       try { var d = JSON.parse(e.data); if (d.chatId) { if (d.running) reviewRun[d.chatId] = true; else delete reviewRun[d.chatId]; } } catch (err) { /* ignore */ }
       refreshChats();
@@ -975,17 +1017,24 @@
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
-  // Точка состояния (working|attention|done); idle и неизвестное — без точки.
+  // Точка состояния (working|attention|done|error); idle и неизвестное — без точки.
   function stateDot(state) {
-    if (state !== 'working' && state !== 'attention' && state !== 'done') return null;
+    if (state !== 'working' && state !== 'attention' && state !== 'done' && state !== 'error') return null;
     var d = document.createElement('span');
     d.className = 'sdot ' + state;
-    d.title = I('ui.state_' + state);
+    d.title = state === 'error' ? I('work.stateError') : I('ui.state_' + state);
     return d;
   }
   function workerState(st) {
     if (st === 'running') return 'working';
-    if (st === 'waiting' || st === 'paused' || st === 'failed') return 'attention';
+    if (st === 'waiting' || st === 'paused') return 'attention';
+    if (st === 'failed') return 'error';
+    if (st === 'done' || st === 'stopped' || st === 'accepted') return 'done';
+    return 'idle';
+  }
+  function jobState(st) {
+    if (st === 'running') return 'working';
+    if (st === 'failed') return 'error';
     if (st === 'done' || st === 'stopped') return 'done';
     return 'idle';
   }
@@ -1032,80 +1081,81 @@
       });
     };
   });
-  function grpKey(id) { return 'la.grp.' + id; }
-  // Исполнители чата: сворачиваемая группа под чатом; по умолчанию развёрнута, если есть running/waiting.
-  function renderGroups() {
-    Array.prototype.forEach.call(document.querySelectorAll('#chatList .wgrp'), function (g) {
-      var id = g.getAttribute('data-chat');
-      var ws = workers.filter(function (w) { return w.parentChatId === id; });
-      g.innerHTML = '';
-      if (!ws.length) return;
-      var saved = null; try { saved = localStorage.getItem(grpKey(id)); } catch (e) {}
-      var open = saved === null ? ws.some(function (w) { return w.status === 'running' || w.status === 'waiting'; }) : saved === '1';
-      var h = div('wgh', (open ? '\u25be ' : '\u25b8 ') + I('ui.chatWorkers').replace('{n}', ws.length));
-      h.onclick = function () { try { localStorage.setItem(grpKey(id), open ? '0' : '1'); } catch (e) {} renderGroups(); };
-      g.appendChild(h);
-      if (!open) return;
-      ws.forEach(function (w) {
-        var r = div('wgi', w.title);
-        var d = stateDot(workerState(w.status));
-        if (d) r.insertBefore(d, r.firstChild);
-        r.onclick = function () { openWorker(w.id); };
-        g.appendChild(r);
-      });
+  var chatsData = [];
+  function renderChatList() {
+    var list = $('chatList');
+    list.innerHTML = '';
+    chatsData.forEach(function (c) {
+      var item = div('chatItem' + (c.id === currentId ? ' cur' : ''));
+      var tt = div('t');
+      var sd = stateDot(reviewRun[c.id] ? 'working' : c.state);
+      if (sd) tt.appendChild(sd);
+      tt.appendChild(div('tt', c.title));
+      if (c.attention === 'heightened' || c.attention === 'continuous') {
+        var ai = document.createElement('span');
+        ai.className = 'att';
+        ai.textContent = c.attention === 'continuous' ? '\u267e' : '\ud83d\udc41';
+        ai.title = I('attention.label') + ': ' + I('attention.' + c.attention);
+        tt.appendChild(ai);
+      }
+      var cn = c.counts || {};
+      var cnEl = div('cn');
+      function cnt(n, sym, cls, tip, tab) {
+        if (!n) return;
+        var sp = document.createElement('span');
+        sp.className = cls; sp.textContent = sym + n; sp.title = I(tip);
+        sp.onclick = function (ev) { ev.stopPropagation(); openChatTab(c.id, tab()); };
+        cnEl.appendChild(sp);
+      }
+      cnt(cn.working, '\u2699', 'c-w', 'work.cntWorking', function () { return 'workers'; });
+      cnt(cn.attention, '\u26a0', 'c-a', 'work.cntAttention', function () { return morningOfChat(c.id).length ? 'morning' : 'workers'; });
+      cnt(cn.doneToday, '\u2713', 'c-d', 'work.cntDone', function () { return 'workers'; });
+      if (cnEl.firstChild) tt.appendChild(cnEl);
+      item.appendChild(tt);
+      item.appendChild(div('d', fmtDate(c.updated)));
+      var x = document.createElement('button');
+      x.className = 'x'; x.textContent = '×'; x.title = I('ui.deleteChatTitle');
+      x.onclick = function (ev) {
+        ev.stopPropagation();
+        if (!confirm(I('ui.deleteChat'))) return;
+        var done = function (r) {
+          if (r.status === 409 && r.data && r.data.needConfirm) {
+            if (!confirm(I('ui.confirmStopWorkers').replace('{n}', r.data.count))) return;
+            return api('/api/chats/delete', { id: c.id, stopWorkers: true }).then(done);
+          }
+          if (r.status !== 200) { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); return; }
+          if (c.id === currentId) loadCurrent(); else refreshChats();
+          pollWorkers();
+        };
+        api('/api/chats/delete', { id: c.id }).then(done);
+      };
+      item.appendChild(x);
+      item.onclick = function () { openChatTab(c.id, null); };
+      list.appendChild(item);
     });
   }
   function refreshChats() {
     return fetch('/api/chats').then(function (r) { return r.json(); }).then(function (d) {
       currentId = d.currentId;
-      chatIds = d.chats.map(function (c) { return c.id; });
-      var list = $('chatList');
-      list.innerHTML = '';
-      d.chats.forEach(function (c) {
-        var item = div('chatItem' + (c.id === currentId ? ' cur' : ''));
-        var tt = div('t', c.title);
-        var sd = stateDot(reviewRun[c.id] ? 'working' : c.state);
-        if (sd) tt.insertBefore(sd, tt.firstChild);
-        if (c.attention === 'heightened' || c.attention === 'continuous') {
-          var ai = document.createElement('span');
-          ai.className = 'att';
-          ai.textContent = c.attention === 'continuous' ? '\u267e' : '\ud83d\udc41';
-          ai.title = I('attention.label') + ': ' + I('attention.' + c.attention);
-          tt.appendChild(ai);
-        }
-        item.appendChild(tt);
-        item.appendChild(div('d', fmtDate(c.updated)));
-        var x = document.createElement('button');
-        x.className = 'x'; x.textContent = '×'; x.title = I('ui.deleteChatTitle');
-        x.onclick = function (ev) {
-          ev.stopPropagation();
-          if (!confirm(I('ui.deleteChat'))) return;
-          var done = function (r) {
-            if (r.status === 409 && r.data && r.data.needConfirm) {
-              if (!confirm(I('ui.confirmStopWorkers').replace('{n}', r.data.count))) return;
-              return api('/api/chats/delete', { id: c.id, stopWorkers: true }).then(done);
-            }
-            if (r.status !== 200) { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); return; }
-            if (c.id === currentId) loadCurrent(); else refreshChats();
-            pollWorkers();
-          };
-          api('/api/chats/delete', { id: c.id }).then(done);
-        };
-        item.appendChild(x);
-        item.onclick = function () {
-          if (c.id === currentId) return;
-          api('/api/chats/open', { id: c.id }).then(function (r) {
-            if (r.status === 200) loadCurrent();
-            else add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
-          });
-        };
-        list.appendChild(item);
-        var g = div('wgrp'); g.setAttribute('data-chat', c.id);
-        list.appendChild(g);
-      });
-      renderGroups();
-      renderWorkers();
+      chatsData = d.chats || [];
+      chatIds = chatsData.map(function (c) { return c.id; });
+      var curC = chatsData.filter(function (c) { return c.id === currentId; })[0];
+      if (curC && curC.attention && curC.attention !== attLevel) renderAttention(curC.attention);
+      renderChatList();
+      renderPanel();
+      renderBell();
     }).catch(function () {});
+  }
+  // Открыть чат (если ещё не открыт) и, при tab, правую панель на этой вкладке.
+  function openChatTab(id, tab) {
+    var go = (id === currentId) ? Promise.resolve() : api('/api/chats/open', { id: id }).then(function (r) {
+      if (r.status === 200) return loadCurrent();
+      add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+    });
+    return go.then(function () {
+      if (tab) { wTab = tab; setPanel(true); }
+      renderPanel(true);
+    });
   }
   function renderHistory(history) {
     feed.innerHTML = '';
@@ -1144,13 +1194,13 @@
   }
   function loadCurrent() {
     return fetch('/api/chats/current').then(function (r) { return r.json(); }).then(function (c) {
+      attBlock = c.attentionBlock || '';
+      attLevel = c.attention || 'normal';
+      renderAttention(attLevel);
       renderHistory(c.history || []);
       renderPlan(c.todo || []);
       if (c.cwd) $('cwd').value = c.cwd;
       chatConnId = c.connectionId || '';
-      attBlock = c.attentionBlock || '';
-      attLevel = c.attention || 'normal';
-      renderAttention(attLevel);
       if (c.reviewState && c.reviewState.chatId) reviewRun[c.reviewState.chatId] = c.reviewState.running === true;
       refreshChatConn();
       pendingShown = {};
@@ -1198,11 +1248,7 @@
   function fmtSec(sec) { return mmss(sec) + ' ' + I('ui.seconds'); }
   function mmss(sec) { return Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60); }
   function chars(n) { return n + ' ' + I('ui.chars'); }
-  var jobRows = new Map();
-  var jobsList = [], jobCount = 0, workers = [], morning = [], wvId = null, wvTimer = null;
-  function updJobsBox() {
-    $('jobsBox').style.display = (jobCount || workers.length || morning.length) ? '' : 'none';
-  }
+  var jobsList = [], workers = [], morning = [], attAll = { total: 0, items: [] }, wvId = null, wvTimer = null;
   function fmtClock(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
@@ -1213,43 +1259,25 @@
     var c = (connData.connections || []).filter(function (x) { return x.id === id; })[0];
     return c ? c.name : (id || '');
   }
-  function isFinishedW(st) { return st === 'done' || st === 'failed' || st === 'stopped'; }
+  function isFinishedW(st) { return st === 'done' || st === 'failed' || st === 'stopped' || st === 'accepted'; }
   function xButton(fn) {
     var x = document.createElement('button'); x.className = 'xbtn'; x.textContent = '×'; x.title = I('ui.removeItem');
     x.onclick = function (ev) { ev.stopPropagation(); fn(); };
     return x;
   }
-  function updClear() {
-    var any = workers.some(function (w) { return isFinishedW(w.status); }) || jobsList.some(function (j) { return j.status !== 'running'; });
-    $('clearDone').style.display = any ? '' : 'none';
-  }
-  $('clearDone').onclick = function () {
-    Promise.all([fetch('/api/jobs/clear', { method: 'POST' }), fetch('/api/workers/clear', { method: 'POST' })]).then(function () { pollJobs(); pollWorkers(); });
-  };
-  function renderWorkers() {
-    var box = $('workerList');
-    box.innerHTML = '';
-    workers.filter(function (w) { return !w.parentChatId || !chatIds || chatIds.indexOf(w.parentChatId) < 0; }).forEach(function (w) {
-      var row = div('wk');
-      var wt = div('wt', w.title);
-      var wd = stateDot(workerState(w.status));
-      if (wd) wt.insertBefore(wd, wt.firstChild);
-      row.appendChild(wt);
-      var m = div('wm');
-      var b = document.createElement('span'); b.className = 'badge ' + w.status; b.textContent = I('ui.st_' + w.status);
-      m.appendChild(b);
-      m.appendChild(document.createTextNode(' ' + connLabel(w.connectionId) + ' \u00b7 ' + fmtClock(w.updatedAt) + (w.reportPending ? ' · ' + I('ui.reportWaiting') : '')));
-      row.appendChild(m);
-      row.onclick = function () { openWorker(w.id); };
-      if (isFinishedW(w.status)) row.appendChild(xButton(function () { fetch('/api/workers/' + encodeURIComponent(w.id) + '/hide', { method: 'POST' }).then(pollWorkers); }));
-      box.appendChild(row);
+  function workerById(id) { return workers.filter(function (x) { return x.id === id; })[0]; }
+  function morningOfChat(cid) {
+    if (!cid) return [];
+    return morning.filter(function (it) {
+      if (it.chatId) return it.chatId === cid;
+      var w = it.workerId ? workerById(it.workerId) : null;
+      return !!w && w.parentChatId === cid;
     });
-    renderGroups();
-    updJobsBox(); updClear();
   }
   function pollWorkers() {
-    return fetch('/api/workers').then(function (r) { return r.json(); }).then(function (d) { workers = d.workers || []; renderWorkers(); }).catch(function () {});
+    return fetch('/api/workers').then(function (r) { return r.json(); }).then(function (d) { workers = d.workers || []; renderPanel(); }).catch(function () {});
   }
+  function renderWorkers() { renderPanel(); }
   function renderMorningChatItem(it) {
     var card = div('mi');
     var row = div('row');
@@ -1295,33 +1323,29 @@
     card.appendChild(row);
     return card;
   }
-  function renderMorning() {
-    var box = $('morningList');
-    box.innerHTML = '';
-    $('morningBox').style.display = morning.length ? '' : 'none';
-    morning.forEach(function (it) {
-      if (it.kind === 'proposal' || it.kind === 'deferred') { box.appendChild(renderMorningChatItem(it)); return; }
-      var w = workers.filter(function (x) { return x.id === it.workerId; })[0];
-      var card = div('mi');
-      card.appendChild(div('', (w ? w.title : it.workerId) + ' \u00b7 ' + it.tool));
-      var args = it.args || {};
-      var short = argsLine(it.tool, args);
-      card.appendChild(div('mw', String(short).slice(0, 200)));
-      var row = div('row');
-      function mk(label, allow, cls) {
-        var bt = document.createElement('button'); bt.textContent = label; if (cls) bt.className = cls;
-        bt.onclick = function () { row.querySelectorAll('button').forEach(function (x) { x.disabled = true; }); api('/api/morning/' + encodeURIComponent(it.id), { allow: allow }).then(pollMorning); };
-        row.appendChild(bt);
-      }
-      mk(I('ui.morningAllow'), true, 'primary');
-      mk(I('ui.morningDeny'), false, '');
-      card.appendChild(row);
-      box.appendChild(card);
-    });
-    updJobsBox();
+  function morningCard(it) {
+    if (it.kind === 'proposal' || it.kind === 'deferred') return renderMorningChatItem(it);
+    var w = workerById(it.workerId);
+    var card = div('mi');
+    card.appendChild(div('', (w ? w.title : it.workerId) + ' \u00b7 ' + it.tool));
+    card.appendChild(div('mw', String(argsLine(it.tool, it.args || {})).slice(0, 200)));
+    var row = div('row');
+    function mk(label, allow, cls) {
+      var bt = document.createElement('button'); bt.textContent = label; if (cls) bt.className = cls;
+      bt.onclick = function () { row.querySelectorAll('button').forEach(function (x) { x.disabled = true; }); api('/api/morning/' + encodeURIComponent(it.id), { allow: allow }).then(pollMorning); };
+      row.appendChild(bt);
+    }
+    mk(I('ui.morningAllow'), true, 'primary');
+    mk(I('ui.morningDeny'), false, '');
+    card.appendChild(row);
+    return card;
   }
+  function renderMorning() { renderPanel(); renderBell(); }
   function pollMorning() {
-    return fetch('/api/morning').then(function (r) { return r.json(); }).then(function (d) { morning = d.items || []; renderMorning(); }).catch(function () {});
+    return fetch('/api/morning').then(function (r) { return r.json(); }).then(function (d) { morning = d.items || []; renderMorning(); pollAttAll(); }).catch(function () {});
+  }
+  function pollAttAll() {
+    return fetch('/api/attention-all').then(function (r) { return r.json(); }).then(function (d) { attAll = { total: d.total || 0, items: d.items || [] }; renderBell(); }).catch(function () {});
   }
   // ---- окно исполнителя ----
   function msgText(m) {
@@ -1393,57 +1417,7 @@
   };
   pollWorkers(); pollMorning();
   setInterval(pollWorkers, 5000);
-  // одна строка на id задачи: на каждом тике меняем только текст и класс, DOM кнопки «Стоп» не пересоздаётся
-  function makeJobRow(j) {
-    var el = div('job');
-    var cmd = j.command.length > 60 ? j.command.slice(0, 60) + '…' : j.command;
-    el.appendChild(div('jt', j.id + ' ' + cmd));
-    var row = div('js');
-    var st = document.createElement('span');
-    st.innerHTML = '<span class="st"></span>';
-    row.appendChild(st);
-    var b = document.createElement('button'); b.textContent = I('ui.stop');
-    b.onclick = function (ev) { ev.stopPropagation(); fetch('/api/jobs/' + j.id + '/stop', { method: 'POST' }).then(pollJobs); };
-    row.appendChild(b);
-    var xb = xButton(function () { fetch('/api/jobs/' + j.id + '/remove', { method: 'POST' }).then(pollJobs); });
-    xb.style.position = 'static';
-    row.appendChild(xb);
-    el.appendChild(row);
-    var log = div('jl', jobLogs[j.id] || '');
-    el.appendChild(log);
-    el.onclick = function () {
-      jobOpen[j.id] = !jobOpen[j.id];
-      el.classList.toggle('open', !!jobOpen[j.id]);
-      if (jobOpen[j.id]) loadJobLog(j.id, log);
-    };
-    return { el: el, st: st.firstChild, stop: b, x: xb, log: log };
-  }
-  function updateJobRow(r, j) {
-    r.el.className = 'job ' + j.status + (jobOpen[j.id] ? ' open' : '');
-    r.st.textContent = I('ui.jobStatus.' + j.status) + ' · ' + fmtSec(j.elapsedSec);
-    r.stop.style.display = j.status === 'running' ? '' : 'none';
-    r.x.style.display = j.status === 'running' ? 'none' : '';
-    if (jobOpen[j.id]) loadJobLog(j.id, r.log);
-  }
-  function renderJobs(list) {
-    jobsList = list; jobCount = list.length;
-    updJobsBox(); updClear();
-    var box = $('jobList');
-    var seen = {};
-    list.forEach(function (j) {
-      seen[j.id] = true;
-      var r = jobRows.get(j.id);
-      if (!r) {
-        r = makeJobRow(j);
-        jobRows.set(j.id, r);
-        box.appendChild(r.el);
-      }
-      updateJobRow(r, j);
-    });
-    jobRows.forEach(function (r, id) {
-      if (!seen[id]) { r.el.remove(); jobRows.delete(id); }
-    });
-  }
+  var showHid = false, wTab = 'workers', panelOpen = false, archOpen = false, lastSig = '';
   function loadJobLog(id, el) {
     fetch('/api/jobs/' + id).then(function (r) { return r.json(); }).then(function (d) {
       jobLogs[id] = d.log || I('ui.jobLogEmpty');
@@ -1451,10 +1425,219 @@
     }).catch(function () {});
   }
   function pollJobs() {
-    return fetch('/api/jobs').then(function (r) { return r.json(); }).then(function (d) { renderJobs(d.jobs || []); }).catch(function () {});
+    return fetch('/api/jobs' + (showHid ? '?all=1' : '')).then(function (r) { return r.json(); }).then(function (d) { jobsList = d.jobs || []; renderPanel(); }).catch(function () {});
   }
-  pollJobs();
+  pollJobs(); pollAttAll();
   setInterval(pollJobs, 3000);
+  setInterval(pollAttAll, 10000);
+
+  // ---- правая панель «Работа» ----
+  function isNarrow() { return window.innerWidth < 900; }
+  function setPanel(open) {
+    panelOpen = !!open;
+    $('work').classList.toggle('collapsed', !panelOpen);
+    if (!isNarrow()) { try { localStorage.setItem('la.work.open', panelOpen ? '1' : '0'); } catch (e) {} }
+    if (panelOpen) renderPanel(true);
+  }
+  (function () {
+    var saved = null; try { saved = localStorage.getItem('la.work.open'); } catch (e) {}
+    panelOpen = isNarrow() ? false : saved !== '0';
+    $('work').classList.toggle('collapsed', !panelOpen);
+  })();
+  var wasNarrow = isNarrow();
+  window.addEventListener('resize', function () {
+    var n = isNarrow();
+    if (n === wasNarrow) return;
+    wasNarrow = n;
+    var saved = null; try { saved = localStorage.getItem('la.work.open'); } catch (e) {}
+    panelOpen = n ? false : saved !== '0';
+    $('work').classList.toggle('collapsed', !panelOpen);
+    renderPanel(true);
+  });
+  $('wClose').onclick = function () { setPanel(false); };
+  $('panelBtn').onclick = function () { setPanel(!panelOpen); };
+  function curWorkers() { return workers.filter(function (w) { return w.parentChatId === currentId; }); }
+  function curJobs() { return jobsList.filter(function (j) { return j.chatId === currentId; }); }
+  function jobDur(j) {
+    var a = Date.parse(j.startedAt), b = j.endedAt ? Date.parse(j.endedAt) : Date.now();
+    if (isNaN(a) || isNaN(b)) return '';
+    return mmss(Math.max(0, Math.round((b - a) / 1000)));
+  }
+  function jobRow(j) {
+    var el = div('job ' + j.status + (jobOpen[j.id] ? ' open' : ''));
+    if (j.hidden) el.style.opacity = '.6';
+    var ttl = div('jt ttl', j.title || j.command);
+    var d = stateDot(jobState(j.status));
+    if (d) ttl.insertBefore(d, ttl.firstChild);
+    ttl.title = j.command;
+    el.appendChild(ttl);
+    var row = div('js');
+    var st = document.createElement('span'); st.className = 'st';
+    st.textContent = I('ui.jobStatus.' + j.status) + ' \u00b7 ' + fmtClock(j.startedAt) + ' \u00b7 ' + jobDur(j);
+    row.appendChild(st);
+    if (j.status === 'running') {
+      var b = document.createElement('button'); b.textContent = I('ui.stop');
+      b.onclick = function (ev) { ev.stopPropagation(); fetch('/api/jobs/' + j.id + '/stop', { method: 'POST' }).then(pollJobs); };
+      row.appendChild(b);
+    } else {
+      row.appendChild(xButton(function () { fetch('/api/jobs/' + j.id + '/remove', { method: 'POST' }).then(pollJobs); }));
+    }
+    el.appendChild(row);
+    var cmd = div('jc', j.command); cmd.title = j.command;
+    el.appendChild(cmd);
+    var log = div('jl', jobLogs[j.id] || '');
+    el.appendChild(log);
+    if (jobOpen[j.id]) loadJobLog(j.id, log);
+    el.onclick = function () {
+      jobOpen[j.id] = !jobOpen[j.id];
+      el.classList.toggle('open', !!jobOpen[j.id]);
+      if (jobOpen[j.id]) loadJobLog(j.id, log);
+    };
+    return el;
+  }
+  function workerRow(w) {
+    var row = div('wk');
+    var wt = div('wt', w.title);
+    var wd = stateDot(workerState(w.status));
+    if (wd) wt.insertBefore(wd, wt.firstChild);
+    row.appendChild(wt);
+    var m = div('wm');
+    var b = document.createElement('span'); b.className = 'badge ' + w.status; b.textContent = I('ui.st_' + w.status);
+    m.appendChild(b);
+    m.appendChild(document.createTextNode(' ' + connLabel(w.connectionId) + ' \u00b7 ' + fmtClock(w.updatedAt) + (w.reportPending ? ' \u00b7 ' + I('ui.reportWaiting') : '')));
+    row.appendChild(m);
+    row.onclick = function () { openWorker(w.id); };
+    if (isFinishedW(w.status) && !w.archived) row.appendChild(xButton(function () { fetch('/api/workers/' + encodeURIComponent(w.id) + '/hide', { method: 'POST' }).then(pollWorkers); }));
+    return row;
+  }
+  function renderPanel(force) {
+    var cid = currentId;
+    var ws = curWorkers(), js = curJobs(), ms = morningOfChat(cid);
+    var wsAct = ws.filter(function (w) { return !w.archived; });
+    var sig = JSON.stringify([cid, wTab, panelOpen, showHid, archOpen, ws, js.map(function (j) { return [j.id, j.status, j.title, j.hidden, j.endedAt, !!jobOpen[j.id]]; }), ms.map(function (m) { return m.id; }), T['work.panelTitle']]);
+    if (!force && sig === lastSig) return;
+    lastSig = sig;
+    var chat = chatsData.filter(function (c) { return c.id === cid; })[0];
+    $('wTitle').textContent = I('work.panelTitle', { title: chat ? chat.title : '' });
+    var tabs = $('wTabs');
+    tabs.innerHTML = '';
+    [['workers', 'work.tabWorkers', wsAct.length], ['jobs', 'work.tabJobs', js.length], ['morning', 'work.tabMorning', ms.length]].forEach(function (t) {
+      var b = document.createElement('button');
+      b.textContent = I(t[1]) + (t[2] ? ' ' + t[2] : '');
+      if (wTab === t[0]) b.className = 'on';
+      b.onclick = function () { wTab = t[0]; renderPanel(true); };
+      tabs.appendChild(b);
+    });
+    var box = $('wBody');
+    var st = box.scrollTop;
+    box.innerHTML = '';
+    if (wTab === 'workers') {
+      var tools = div('wtools');
+      if (ws.some(function (w) { return isFinishedW(w.status) && !w.archived; })) {
+        var cb = document.createElement('button'); cb.textContent = I('work.clearDone');
+        cb.onclick = function () { api('/api/workers/clear', { chatId: cid }).then(pollWorkers); };
+        tools.appendChild(cb);
+      }
+      if (tools.firstChild) box.appendChild(tools);
+      var groups = [
+        ['work.grpWorking', wsAct.filter(function (w) { return w.status === 'running'; })],
+        ['work.grpAttention', wsAct.filter(function (w) { return w.status === 'waiting' || w.status === 'paused'; })],
+        ['work.grpDone', wsAct.filter(function (w) { return isFinishedW(w.status); })]
+      ];
+      var any = false;
+      groups.forEach(function (g) {
+        if (!g[1].length) return;
+        any = true;
+        box.appendChild(div('wgt', I(g[0]) + ' \u00b7 ' + g[1].length));
+        g[1].forEach(function (w) { box.appendChild(workerRow(w)); });
+      });
+      var arch = ws.filter(function (w) { return w.archived; });
+      if (arch.length) {
+        any = true;
+        var ah = div('wgt fold', (archOpen ? '\u25be ' : '\u25b8 ') + I('work.grpArchive') + ' \u00b7 ' + arch.length);
+        ah.onclick = function () { archOpen = !archOpen; renderPanel(true); };
+        box.appendChild(ah);
+        if (archOpen) arch.forEach(function (w) { box.appendChild(workerRow(w)); });
+      }
+      if (!any) box.appendChild(div('wempty', I('work.empty')));
+    } else if (wTab === 'jobs') {
+      var jt = div('wtools');
+      var hb = document.createElement('button'); hb.textContent = (showHid ? '\u2713 ' : '') + I('work.showHidden');
+      hb.onclick = function () { showHid = !showHid; pollJobs(); renderPanel(true); };
+      jt.appendChild(hb);
+      if (js.some(function (j) { return j.status !== 'running'; })) {
+        var cj = document.createElement('button'); cj.textContent = I('work.clearDone');
+        cj.onclick = function () { api('/api/jobs/clear', { chatId: cid }).then(pollJobs); };
+        jt.appendChild(cj);
+      }
+      box.appendChild(jt);
+      if (!js.length) box.appendChild(div('wempty', I('work.empty')));
+      js.forEach(function (j) { box.appendChild(jobRow(j)); });
+    } else {
+      if (!ms.length) box.appendChild(div('wempty', I('work.empty')));
+      ms.forEach(function (it) { box.appendChild(morningCard(it)); });
+    }
+    box.scrollTop = st;
+  }
+
+  // ---- 🔔 в шапке ----
+  var bellKinds = { ask: '?', approve: '\ud83d\udd12', morning: '\ud83c\udf19', worker: '\u2699', job: '\u25b6' };
+  var bellTabs = { morning: 'morning', worker: 'workers', job: 'jobs' };
+  function renderBell() {
+    var n = attAll.total || 0;
+    $('bellN').textContent = String(n);
+    $('bellN').style.display = n ? '' : 'none';
+    if ($('bellMenu').classList.contains('open')) renderBellMenu();
+  }
+  function renderBellMenu() {
+    var m = $('bellMenu');
+    m.innerHTML = '';
+    var items = attAll.items || [];
+    if (!items.length) { m.appendChild(div('bg', I('work.empty'))); return; }
+    var order = [], by = {};
+    items.forEach(function (it) {
+      var k = it.chatId || '';
+      if (!by[k]) { by[k] = []; order.push(k); }
+      by[k].push(it);
+    });
+    order.sort(function (a, b) { return (a === '') - (b === ''); });
+    order.forEach(function (k) {
+      var chat = chatsData.filter(function (c) { return c.id === k; })[0];
+      m.appendChild(div('bg', k ? (chat ? chat.title : k) : I('work.noChat')));
+      by[k].forEach(function (it) {
+        var label = (bellKinds[it.kind] || '\u2022') + ' ' + (it.text || '');
+        var mi = it.kind === 'morning' ? morning.filter(function (x) { return x.id === it.id; })[0] : null;
+        if (k) {
+          var r = div('bi', label);
+          r.onclick = function () { $('bellMenu').classList.remove('open'); openChatTab(k, bellTabs[it.kind] || null); };
+          m.appendChild(r);
+        } else if (mi) {
+          m.appendChild(morningCard(mi));
+        } else if (it.kind === 'job') {
+          var jr = div('bi plain', label);
+          var sb = document.createElement('button'); sb.textContent = I('ui.stop'); sb.style.marginLeft = '8px';
+          sb.onclick = function () { fetch('/api/jobs/' + encodeURIComponent(it.id) + '/stop', { method: 'POST' }).then(function () { pollJobs(); pollAttAll(); }); };
+          jr.appendChild(sb);
+          m.appendChild(jr);
+        } else if (it.kind === 'worker' && it.workerId) {
+          var wr = div('bi', label);
+          wr.onclick = function () { $('bellMenu').classList.remove('open'); openWorker(it.workerId); };
+          m.appendChild(wr);
+        } else {
+          m.appendChild(div('bi plain', label));
+        }
+      });
+    });
+  }
+  $('bell').onclick = function (ev) {
+    ev.stopPropagation();
+    var m = $('bellMenu');
+    m.classList.toggle('open');
+    if (m.classList.contains('open')) { pollAttAll(); pollMorning(); renderBellMenu(); }
+  };
+  document.addEventListener('click', function (ev) {
+    if (!$('bellWrap').contains(ev.target)) $('bellMenu').classList.remove('open');
+  });
 
   // ---- статус LLM ----
   var cwdInit = false;

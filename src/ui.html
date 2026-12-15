@@ -95,8 +95,9 @@
   pre.code { position: relative; margin: 6px 0; padding: 10px 12px; background: #0e1013; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; }
   pre.code button { position: absolute; top: 4px; right: 4px; padding: 2px 8px; font-size: 12px; }
   .think { align-self: flex-start; max-width: 860px; color: var(--dim); font-size: 12.5px; }
-  .md-table { border-collapse: collapse; margin: 6px 0; }
-  .md-table th, .md-table td { border: 1px solid #333; padding: 4px 8px; text-align: left; }
+  .md-tablewrap { overflow-x: auto; max-width: 100%; margin: 6px 0; }
+  .md-table { border-collapse: collapse; }
+  .md-table th, .md-table td { border: 1px solid #444; padding: 4px 8px; text-align: left; }
   .md-table th { background: #22262e; }
   .msg.live { white-space: pre-wrap; }
   .tool { align-self: flex-start; max-width: 860px; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: #181b21; }
@@ -401,23 +402,35 @@
     if (t.charAt(t.length - 1) === '|') t = t.slice(0, -1);
     return t.split('|').map(function (c) { return c.trim(); });
   }
+  var MD_SEP = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
   function mdIsTableAt(lines, i) {
-    return i + 1 < lines.length && /^\s*\|/.test(lines[i]) && /^\s*\|?\s*:?-+/.test(lines[i + 1]);
+    return i + 1 < lines.length && lines[i].indexOf('|') >= 0 && MD_SEP.test(lines[i + 1]) && lines[i + 1].indexOf('-') >= 0
+      && (lines[i + 1].indexOf('|') >= 0 || /^\s*\|/.test(lines[i]));
+  }
+  function mdAlign(sepLine) {
+    return mdCells(sepLine).map(function (c) {
+      var l = c.charAt(0) === ':', r = c.charAt(c.length - 1) === ':';
+      return l && r ? 'center' : (r ? 'right' : (l ? 'left' : ''));
+    });
   }
   function mdToHtml(text) {
     var lines = String(text).replace(/^\n+|\n+$/g, '').split('\n');
     var out = [], i = 0, buf = [];
     function flush() { if (buf.length) { out.push(mdInline(buf.join('\n'))); buf = []; } }
+    function cell(tag, c, k, al) {
+      return '<' + tag + (al[k] ? ' style="text-align:' + al[k] + '"' : '') + '>' + mdInline(c) + '</' + tag + '>';
+    }
     while (i < lines.length) {
       if (mdIsTableAt(lines, i)) {
         flush();
-        var html = '<table class="md-table"><thead><tr>' + mdCells(lines[i]).map(function (c) { return '<th>' + mdInline(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+        var al = mdAlign(lines[i + 1]);
+        var html = '<div class="md-tablewrap"><table class="md-table"><thead><tr>' + mdCells(lines[i]).map(function (c, k) { return cell('th', c, k, al); }).join('') + '</tr></thead><tbody>';
         i += 2;
-        while (i < lines.length && /^\s*\|/.test(lines[i])) {
-          html += '<tr>' + mdCells(lines[i]).map(function (c) { return '<td>' + mdInline(c) + '</td>'; }).join('') + '</tr>';
+        while (i < lines.length && lines[i].trim() !== '' && lines[i].indexOf('|') >= 0) {
+          html += '<tr>' + mdCells(lines[i]).map(function (c, k) { return cell('td', c, k, al); }).join('') + '</tr>';
           i++;
         }
-        out.push(html + '</tbody></table>');
+        out.push(html + '</tbody></table></div>');
         continue;
       }
       buf.push(lines[i]);
@@ -586,7 +599,8 @@
   }
   function connect() {
     es = new EventSource('/api/events');
-    es.onopen = function () { connectionBack(); };
+    es.onopen = function () { connectionBack(); poll(); };
+    es.addEventListener('mode', function (e) { try { setModeSelect(JSON.parse(e.data).mode); } catch (err) { /* ignore */ } });
     es.addEventListener('chat_state', function () { refreshChats(); });
     es.addEventListener('busy', function (e) { setBusy(JSON.parse(e.data) === true); });
     es.addEventListener('iteration', function (e) { step = JSON.parse(e.data).iteration; updStatus(); endLive(); });
@@ -1010,6 +1024,12 @@
   };
 
   var currentMode = 'safe';
+  // шапка «Права» показывает серверное значение (смена в другом окне, из настроек, по SSE или опросу)
+  function setModeSelect(m) {
+    if (!m) return;
+    currentMode = m;
+    if (document.activeElement !== $('mode')) $('mode').value = m;
+  }
   $('mode').onchange = function () {
     var v = $('mode').value;
     if (v === 'full' && !confirm(I('ui.fullModeConfirm'))) {
@@ -1017,7 +1037,7 @@
       return;
     }
     api('/api/mode', { mode: v }).then(function (r) {
-      if (r.status === 200) currentMode = r.data.mode;
+      if (r.status === 200) setModeSelect(r.data.mode);
       else { $('mode').value = currentMode; add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); }
     });
   };
@@ -1112,6 +1132,7 @@
     if (Array.isArray(m.content)) return m.content.map(function (p) { return p && p.text ? p.text : ''; }).join('');
     return '';
   }
+  var firstLoad = false;
   function scheduleWorkerView() {
     if (wvTimer) return;
     wvTimer = setTimeout(function () { wvTimer = null; if (wvId) loadWorkerView(); }, 800);
@@ -1124,13 +1145,15 @@
       $('wvHead').textContent = w.title;
       $('wvMeta').textContent = I('ui.st_' + w.status) + ' \u00b7 ' + connLabel(w.connectionId) + ' \u00b7 ' + (w.cwd || '') + (w.error ? ' \u00b7 ' + w.error : '');
       var box = $('wvMsgs');
-      var stick = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      var stick = firstLoad || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      var prevTop = box.scrollTop;
+      firstLoad = false;
       box.innerHTML = '';
       var any = false;
       (w.messages || []).forEach(function (m) {
         if (m.role === 'user' || m.role === 'assistant') {
           var tx = msgText(m);
-          if (tx) { box.appendChild(div('msg ' + (m.role === 'user' ? 'user' : 'agent'), tx)); any = true; }
+          if (tx) { box.appendChild(m.role === 'user' ? div('msg user', tx) : renderAgent(tx)); any = true; }
           (m.tool_calls || []).forEach(function (tc) {
             var args = {};
             try { args = JSON.parse(tc.function.arguments); } catch (e) { args = {}; }
@@ -1140,7 +1163,9 @@
         }
       });
       if (!any) box.appendChild(div('msg info', I('ui.workerNoMessages')));
-      if (stick) box.scrollTop = box.scrollHeight;
+      // у дна: прокручиваем к новому; иначе остаёмся на прежнем месте (innerHTML сбросил scrollTop)
+      if (stick) { box.scrollTop = box.scrollHeight; requestAnimationFrame(function () { if (id === wvId) box.scrollTop = box.scrollHeight; }); }
+      else box.scrollTop = prevTop;
       $('wvProgress').textContent = w.progress || '';
       $('wvLog').textContent = (w.logTail || []).join('\n');
       var active = w.status === 'running' || w.status === 'waiting';
@@ -1148,7 +1173,7 @@
       $('wvResume').style.display = active ? 'none' : '';
     }).catch(function () {});
   }
-  function openWorker(id) { wvId = id; $('wvBack').className = 'modalBack open'; $('wvMsgs').innerHTML = ''; loadWorkerView(); }
+  function openWorker(id) { wvId = id; firstLoad = true; $('wvBack').className = 'modalBack open'; $('wvMsgs').innerHTML = ''; loadWorkerView(); }
   $('wvClose').onclick = function () { wvId = null; $('wvBack').className = 'modalBack'; };
   $('wvStop').onclick = function () { if (wvId) api('/api/workers/' + encodeURIComponent(wvId) + '/stop').then(loadWorkerView); };
   $('wvResume').onclick = function () { if (wvId) api('/api/workers/' + encodeURIComponent(wvId) + '/resume').then(loadWorkerView); };
@@ -1256,7 +1281,7 @@
       $('model').textContent = s.model;
       if (s.connectionId && s.connectionId !== chatConnId) { chatConnId = s.connectionId; renderConnSelect(); }
       if (s.version) $('ver').textContent = 'v' + s.version + (s.profile && s.profile !== 'github' ? ' ' + s.profile : '');
-      if (s.mode) { currentMode = s.mode; $('mode').value = s.mode; }
+      if (s.mode) setModeSelect(s.mode);
       $('dot').className = 'dot' + (s.llmState === 'ok' ? ' ok' : s.llmState === 'auth' ? ' warn' : '');
       $('llmtext').textContent = s.llmState === 'ok' ? I('ui.llmOk') : s.llmState === 'auth' ? I('ui.llmNeedKey') : I('ui.llmDown');
       if (!cwdInit || document.activeElement !== $('cwd')) { if (!cwdInit) $('cwd').value = s.cwd; cwdInit = true; }
@@ -1268,6 +1293,8 @@
   }
   poll();
   setInterval(poll, 10000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  window.addEventListener('focus', poll);
 
   // ---- настройки подключения ----
   var conns = [], activeRef = null;

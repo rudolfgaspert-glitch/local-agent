@@ -368,6 +368,7 @@ async function loop(rec, gen) {
       rec.inbox = []
       persistInbox(rec)
       auto = 0
+      rec.deferStreak = 0
       if (rec.history.length === 0) msg = `${rec.w.task}\n\n${msg}`
     } else if (rec.history.length === 0) {
       msg = rec.w.task
@@ -404,7 +405,7 @@ async function loop(rec, gen) {
         cwd: rec.w.cwd,
         signal,
         idleMs: 330000,
-        systemExtra: t('prompt.workerRules'),
+        systemExtra: t('prompt.workerRules') + (rec.w.taskFile ? ' ' + t('prompt.workerTaskFile', { file: rec.w.taskFile }) : ''),
         extraTools: [FINISH_TOOL],
         extraExec: async (name, args) => {
           if (name !== 'worker_finish') return { error: 'unknown tool' }
@@ -529,20 +530,37 @@ async function loop(rec, gen) {
   }
 }
 
+const MAX_DEFER_STREAK = 3
+
 async function approve(rec, gen, signal, name, args) {
   const policy = hooks.getPolicy() || {}
   const verdict = decide(name, args, policy.mode, rec.w.cwd, policy.allowCommands)
-  if (verdict === 'allow') return true
+  if (verdict === 'allow') { rec.deferStreak = 0; return true }
   if (nightActive(policy.nightMode) && name.startsWith('screen_')) {
     logLine(rec, `отказ: ${name} недоступен в ночном режиме`)
     return false
   }
   if (nightActive(policy.nightMode)) {
     const list = readMorning()
-    list.push({ id: newMorningId(), workerId: rec.w.id, tool: name, args, at: new Date().toISOString() })
-    writeMorning(list)
-    logLine(rec, `отложено до утра: ${name} ${clip(args, 200)}`)
-    try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
+    const key = JSON.stringify(args ?? null)
+    const dup = list.some((x) => x.workerId === rec.w.id && x.tool === name && JSON.stringify(x.args ?? null) === key)
+    if (!dup) {
+      list.push({ id: newMorningId(), workerId: rec.w.id, tool: name, args, at: new Date().toISOString() })
+      writeMorning(list)
+      logLine(rec, `отложено до утра: ${name} ${clip(args, 200)}`)
+      try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
+    } else {
+      logLine(rec, `уже отложено, повтор не добавлен: ${name} ${clip(args, 200)}`)
+    }
+    // подряд отложенные вызовы без другого прогресса: после лимита рабочий встаёт на паузу до утра
+    rec.deferStreak = (rec.deferStreak || 0) + 1
+    if (rec.deferStreak >= MAX_DEFER_STREAK && rec.w.status === 'running') {
+      const msgText = t('worker.pausedDeferred')
+      logLine(rec, `пауза: ${msgText}`)
+      rec.w.pausedDeferred = true
+      setStatus(rec, 'paused', { error: msgText })
+      try { rec.ac?.abort() } catch { /* ignore */ }
+    }
     return 'deferred'
   }
   setStatus(rec, 'waiting')
@@ -603,6 +621,24 @@ function pickConnectionId(id) {
   return getConnection('')?.id || ''
 }
 
+// Текст задачи в рабочей папке: TASK.md, а если там уже чужой TASK.md — TASK-<id>.md. Ошибка не мешает созданию.
+function writeTaskFile(rec) {
+  try {
+    const body = `# ${rec.w.title}\n\n- Worker: ${rec.w.id}\n- Date: ${rec.w.createdAt.slice(0, 10)}\n\n${rec.w.task}\n`
+    let name = 'TASK.md'
+    const main = path.join(rec.w.cwd, name)
+    if (fs.existsSync(main)) {
+      let same = false
+      try { same = fs.readFileSync(main, 'utf8') === body } catch { /* ignore */ }
+      if (!same) name = `TASK-${rec.w.id}.md`
+    }
+    fs.writeFileSync(path.join(rec.w.cwd, name), body, 'utf8')
+    rec.w.taskFile = name
+  } catch (err) {
+    logLine(rec, `TASK.md: ${String(err?.message || err)}`)
+  }
+}
+
 export function createWorker({ title, task, cwd, connectionId, foreman = false, parentChatId = '' } = {}) {
   const id = 'w' + Date.now().toString(36)
   const dir = path.resolve(String(cwd || '').trim() || process.cwd())
@@ -630,6 +666,7 @@ export function createWorker({ title, task, cwd, connectionId, foreman = false, 
     started: false
   }
   records.set(id, rec)
+  writeTaskFile(rec)
   persist(rec)
   persistInbox(rec)
   logLine(rec, `создан: ${rec.w.title}`)
@@ -706,6 +743,11 @@ export function workersDueForCheck(minutes, now = Date.now()) {
   return out
 }
 
+export function workerLog(id, text) {
+  const rec = records.get(id)
+  if (rec) logLine(rec, text)
+}
+
 export function markChecked(id) {
   const rec = records.get(id)
   if (!rec) return
@@ -733,6 +775,8 @@ export function resumeWorker(id) {
   if (!['stopped', 'paused', 'failed', 'done'].includes(rec.w.status)) return view(rec)
   rec.history = repairHistory(rec.history)
   rec.w.error = ''
+  rec.w.pausedDeferred = false
+  rec.deferStreak = 0
   logLine(rec, 'продолжен')
   setStatus(rec, 'running')
   startLoop(rec)
@@ -745,7 +789,18 @@ export function acceptWorker(id, note) {
   if (note) rec.w.acceptNote = String(note)
   rec.w.acceptedAt = new Date().toISOString()
   logLine(rec, `принято${note ? ': ' + clip(note, 200) : ''}`)
-  setStatus(rec, rec.w.status)
+  if (['running', 'waiting', 'paused', 'stopped', 'failed'].includes(rec.w.status)) {
+    // принять = закончить: цикл останавливается, статус done без отчёта наверх (принимает сам родитель)
+    try { rec.ac?.abort() } catch { /* ignore */ }
+    rec.gen += 1
+    rec.started = false
+    persist(rec)
+    rec.w.status = 'done'
+    persist(rec, { history: false })
+    try { hooks.emit('worker_update', view(rec)) } catch { /* ignore */ }
+  } else {
+    setStatus(rec, rec.w.status)
+  }
   return view(rec)
 }
 
@@ -787,6 +842,8 @@ export async function resolveMorning(itemId, allow) {
     rec.inbox.push({ from: 'system', text, at: new Date().toISOString() })
     persistInbox(rec)
     logLine(rec, text)
+    // рабочий, вставший на паузу из-за отложенных команд, продолжает, когда его утренние пункты разобраны
+    if (rec.w.status === 'paused' && rec.w.pausedDeferred && !readMorning().some((x) => x.workerId === rec.w.id)) resumeWorker(rec.w.id)
   }
   try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
   return { ok: true }

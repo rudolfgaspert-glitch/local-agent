@@ -16,7 +16,7 @@ import { findAppBrowser, openAppWindow } from './browser.js'
 import { runAgentTurn, defaultToolRules } from './agent.js'
 import { decide } from './policy.js'
 import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs } from './jobs.js'
-import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, hideFinishedWorkers, workersDueForCheck, markChecked, listMorning, resolveMorning, resolveWorkerConnection } from './workers.js'
+import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, hideFinishedWorkers, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection } from './workers.js'
 import { newChat, saveChat, loadChat, listChats, trashChat } from './chats.js'
 import { logTurn } from './memcenter.js'
 
@@ -185,6 +185,7 @@ function switchTo(next) {
   chat.cwd = process.cwd()
   if (!Array.isArray(chat.pendingReports)) chat.pendingReports = []
   setTimeout(deliverPending, 300) // отчёты, ждавшие этот чат
+  if (checkWaiting.has(chat.id)) setTimeout(() => { try { checkWorkersTick() } catch { /* ignore */ } }, 500)
 }
 
 function persist() {
@@ -219,6 +220,7 @@ function broadcast(event, data) {
 let uiFocused = false
 const unseen = new Map() // chatId -> 'done' | 'attention': ход закончился, пока не смотрели
 const reportChats = new Set() // не текущие чаты с ожидающими отчётами исполнителей
+const checkWaiting = new Set() // не текущие чаты, где исполнителям пора на плановую проверку
 let lastStates = new Map()
 let workerPrev = new Map()
 let workerFinishedUnseen = false
@@ -233,11 +235,12 @@ function chatStateOf(id) {
   const cur = chat && chat.id === id
   if (cur && busy) return (pendingApprovals.size > 0 || pendingAnswers.size > 0) ? 'attention' : 'working'
   if (cur ? (Array.isArray(chat.pendingReports) && chat.pendingReports.length > 0) : reportChats.has(id)) return 'attention'
+  if (!cur && checkWaiting.has(id)) return 'attention'
   return unseen.get(id) || 'idle'
 }
 
 function chatStates() {
-  const ids = new Set([...unseen.keys(), ...reportChats])
+  const ids = new Set([...unseen.keys(), ...reportChats, ...checkWaiting])
   if (chat) ids.add(chat.id)
   const out = new Map()
   for (const id of ids) out.set(id, chatStateOf(id))
@@ -319,7 +322,8 @@ const WORKER_TOOLS = [
   { type: 'function', function: { name: 'worker_list', description: 'List workers with status.', parameters: { type: 'object', properties: {} } } },
   { type: 'function', function: { name: 'worker_view', description: 'Show a worker: status, progress, log tail, last messages.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } },
   { type: 'function', function: { name: 'worker_message', description: 'Send a message to a worker.', parameters: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } } },
-  { type: 'function', function: { name: 'worker_stop', description: 'Stop a worker.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } }
+  { type: 'function', function: { name: 'worker_stop', description: 'Stop a worker.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } },
+  { type: 'function', function: { name: 'worker_accept', description: 'Accept a worker\'s result: marks the worker done and logs your note. Use only when the work is ready. To return work for fixes, use worker_message instead.', parameters: { type: 'object', properties: { id: { type: 'string' }, note: { type: 'string' } }, required: ['id'] } } }
 ]
 
 function briefWorker(w) {
@@ -383,6 +387,10 @@ async function execWorkerTool(name, args) {
   }
   if (name === 'worker_message') {
     const w = sendMessage(id, String(a.text ?? ''), 'chat')
+    return w ? briefWorker(w) : { error: 'no such worker' }
+  }
+  if (name === 'worker_accept') {
+    const w = acceptWorker(id, String(a.note ?? ''))
     return w ? briefWorker(w) : { error: 'no such worker' }
   }
   if (name === 'worker_stop') {
@@ -487,23 +495,41 @@ function deliverPending() {
   }
 }
 
-// Плановая проверка исполнителей из чата: автоход в текущем родительском чате, только если приложение свободно.
+// Плановая проверка исполнителей из чата: автоход в родительском чате, только если приложение свободно.
+// Пока чат не открыт, он в checkWaiting (оранжевая точка); связь с моделью проверяется до хода.
+let checkInFlight = false
 export function checkWorkersTick() {
-  if (SETUP_MODE || busy || !chat) return false
+  if (SETUP_MODE || !chat) return false
   const min = workerCheckMin()
-  if (min <= 0) return false
-  for (const id of workersDueForCheck(min)) {
-    const w = getWorker(id, { messages: 0 })
-    if (!w || w.parentChatId !== chat.id) continue
-    markChecked(id)
+  if (min <= 0) { if (checkWaiting.size) { checkWaiting.clear(); updateStates() } return false }
+  const due = workersDueForCheck(min).map((id) => getWorker(id, { messages: 0 })).filter(Boolean)
+  // чаты, у которых есть просроченные проверки (кроме текущего)
+  const waiting = new Set(due.filter((w) => w.parentChatId && w.parentChatId !== chat.id).map((w) => w.parentChatId))
+  let changed = checkWaiting.size !== waiting.size
+  for (const id of [...checkWaiting]) if (!waiting.has(id)) checkWaiting.delete(id)
+  for (const id of waiting) if (!checkWaiting.has(id)) { checkWaiting.add(id); changed = true }
+  if (changed) { try { updateStates() } catch { /* ignore */ } }
+  if (busy || checkInFlight) return false
+  const w = due.find((x) => x.parentChatId === chat.id)
+  if (!w) return false
+  checkInFlight = true
+  const chatId = chat.id
+  const conn = getConnection(chat.connectionId)
+  llmHealth(conn).then((state) => {
+    if (state === 'down') {
+      markChecked(w.id) // повтор через интервал; исполнитель продолжает работать
+      workerLog(w.id, t('worker.checkDeferred', { server: conn ? (conn.name || conn.baseUrl) : config.baseUrl }))
+      return
+    }
+    if (busy || !chat || chat.id !== chatId) return // за время проверки связи ход занят или чат сменён: повтор на следующем тике
+    markChecked(w.id)
     const view = JSON.stringify({ id: w.id, title: w.title, status: w.status, error: w.error || '', summary: w.summary || '', logTail: (w.logTail || []).slice(-30) })
     const text = t('worker.checkTurn', { id: w.id, title: w.title, view })
     broadcast('report', { text, workerId: w.id, title: w.title, status: w.status })
     busy = true // занять сразу, до первого await
     startTurn(REPORT_MARK + text)
-    return true
-  }
-  return false
+  }).catch(() => {}).finally(() => { checkInFlight = false })
+  return true
 }
 
 // ---------- ход агента ----------
@@ -973,7 +999,7 @@ async function handle(req, res) {
           }
         }
         // 'language' — тоже сохраняемое поле settings.json, иначе выбор языка теряется.
-        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId']) {
+        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin']) {
           if (next[k] === undefined) delete settings[k]
           else settings[k] = next[k]
         }
@@ -1108,6 +1134,7 @@ async function handle(req, res) {
         if (!MODES.includes(body.mode)) return json(res, 400, { error: t('ui.unknownMode') })
         settings.mode = body.mode
         saveSettings()
+        broadcast('mode', { mode: settings.mode })
         return json(res, 200, { mode: settings.mode })
       }
       case 'POST /api/stop': {
@@ -1178,6 +1205,7 @@ async function handle(req, res) {
         }
         unseen.delete(body.id)
         reportChats.delete(body.id)
+        checkWaiting.delete(body.id)
         if (body.id === chat.id) switchTo(newChat(process.cwd()))
         return json(res, 200, { ok, currentId: chat.id })
       }

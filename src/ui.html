@@ -197,6 +197,7 @@
       <button type="button" class="setMenuItem" data-sec="conns" title="Подключения" data-i18n-title="ui.connections"><span class="mi">🔌</span><span class="ml" data-i18n="ui.connections">Подключения</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="workers" title="Исполнители" data-i18n-title="ui.secWorkers"><span class="mi">🤖</span><span class="ml" data-i18n="ui.secWorkers">Исполнители</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="remote" title="Удалённые узлы" data-i18n-title="ui.secRemote"><span class="mi">🖥️</span><span class="ml" data-i18n="ui.secRemote">Удалённые узлы</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="phone" title="Телефон" data-i18n-title="phone.section"><span class="mi">📱</span><span class="ml" data-i18n="phone.section">Телефон</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="agent" title="Агент" data-i18n-title="ui.secAgent"><span class="mi">🧠</span><span class="ml" data-i18n="ui.secAgent">Агент</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="skills" title="Навыки" data-i18n-title="ui.skillsSection"><span class="mi">🧩</span><span class="ml" data-i18n="ui.skillsSection">Навыки</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="about" title="О программе" data-i18n-title="ui.secAbout"><span class="mi">ℹ️</span><span class="ml" data-i18n="ui.secAbout">О программе</span><i class="dot"></i></button>
@@ -242,6 +243,24 @@
     <div class="fld"><span data-i18n="ui.winPassAlias">Хост</span><select id="setWinAlias"></select></div>
     <div class="fld"><span data-i18n="ui.winPassLabel">Пароль</span><input type="password" id="setWinPass" autocomplete="off" spellcheck="false"></div>
     <div class="row" style="justify-content:flex-start;margin-top:4px;align-items:center"><button id="setWinPassSave" type="button" data-i18n="ui.winPassSave">Сохранить пароль</button><span id="setWinPassState" style="margin-left:8px;font-size:12px"></span></div>
+      </div>
+      <div class="setSec" id="sec-phone" data-sec="phone">
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="phone.section">Телефон</h3>
+    <div class="fld"><span data-i18n="phone.relayUrl">Адрес релея</span><input type="text" id="setPhoneRelayUrl" spellcheck="false" placeholder="https://relay.example.com" data-i18n-ph="phone.relayUrlPlaceholder"></div>
+    <div class="fld"><label class="sw"><input type="checkbox" id="setPhoneEnabled"><span data-i18n="phone.enabled">Включено</span></label></div>
+    <div class="fld"><span data-i18n="phone.relayKey">Ключ релея</span>
+      <div class="row" style="justify-content:flex-start;align-items:center"><input type="password" id="setPhoneRelayKey" autocomplete="off" spellcheck="false"><button id="setPhoneRelayKeySave" type="button" data-i18n="phone.relayKeySave">Сохранить ключ</button><span id="setPhoneRelayKeyState" style="margin-left:8px;font-size:12px"></span></div></div>
+    <div class="hint" id="setPhoneState" style="display:block"></div>
+    <div class="row" style="justify-content:flex-start;margin-top:6px"><button id="setPhonePair" type="button" data-i18n="phone.pair">Подключить телефон</button></div>
+    <div id="setPhoneQr" style="margin-top:6px"></div>
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="phone.devices">Устройства</h3>
+    <div id="setPhoneDevices"></div>
+    <div class="row" style="justify-content:flex-start;margin-top:6px"><button id="setPhoneRotate" type="button" data-i18n="phone.rotate">Сменить ключ</button></div>
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="phone.secrets">Секреты</h3>
+    <div class="hint" style="color:var(--dim);display:block" data-i18n="phone.secretsHint">Значения не показываются. На телефон не передаются.</div>
+    <div id="setPhoneSecrets"></div>
+    <div class="row" style="justify-content:flex-start;margin-top:6px;align-items:center"><input type="text" id="setPhoneSecName" spellcheck="false" style="width:160px" placeholder="имя" data-i18n-ph="phone.secNamePlaceholder"><input type="password" id="setPhoneSecValue" autocomplete="off" spellcheck="false" style="width:200px" data-i18n-ph="phone.secValuePlaceholder"><button id="setPhoneSecAdd" type="button" data-i18n="phone.secAdd">Добавить</button></div>
+    <div id="setPhoneMsg" style="font-size:12px;margin-top:6px"></div>
       </div>
       <div class="setSec" id="sec-agent" data-sec="agent">
     <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.promptSection">Промпт и правила агента</h3>
@@ -597,6 +616,78 @@
     connect();
     loadCurrent();
   }
+  var askCards = {};
+  function renderApprove(d) {
+      var card = div('approve' + (d.workerId ? ' wkreq' : ''));
+      if (d.workerId) card.appendChild(div('', I('ui.workerOf', { title: d.workerTitle || d.workerId })));
+      card.appendChild(div('', I('ui.approveWants') + ' ' + approveTitle(d.name)));
+      var what = div('what', approveWhat(d));
+      var row = div('row');
+      var ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = I('ui.allow');
+      var no = document.createElement('button'); no.textContent = I('ui.deny');
+      function answer(allow) {
+        ok.disabled = no.disabled = true;
+        card.classList.add('done');
+        what.appendChild(document.createTextNode('\n— ' + (allow ? I('ui.approved') : I('ui.denied'))));
+        api('/api/approve', { id: d.id, allow: allow });
+      }
+      ok.onclick = function () { answer(true); };
+      no.onclick = function () { answer(false); };
+      row.appendChild(ok); row.appendChild(no);
+      card.appendChild(what); card.appendChild(row);
+      add(card);
+  }
+  function renderAsk(d) {
+      endLive();
+      var card = div('approve ask');
+      card.appendChild(div('', I('ui.agentQuestion')));
+      var what = div('what', String(d.question || ''));
+      card.appendChild(what);
+      var opts = div('opts');
+      var free = null, fin = null;
+      function markAnswered(text) {
+        Array.prototype.forEach.call(card.querySelectorAll('button, input'), function (b) { b.disabled = true; });
+        card.classList.add('done');
+        what.appendChild(document.createTextNode('\n— ' + I('ui.answerWas') + ' ' + text));
+      }
+      askCards[d.id] = markAnswered;
+      function answer(text) {
+        text = String(text || '').trim();
+        if (!text) return;
+        delete askCards[d.id];
+        Array.prototype.forEach.call(card.querySelectorAll('button, input'), function (b) { b.disabled = true; });
+        card.classList.add('done');
+        what.appendChild(document.createTextNode('\n— ' + I('ui.answerWas') + ' ' + text));
+        api('/api/answer', { id: d.id, answer: text });
+      }
+      (d.options || []).forEach(function (o) {
+        var b = document.createElement('button');
+        b.textContent = String(o);
+        b.onclick = function () { answer(o); };
+        opts.appendChild(b);
+      });
+      card.appendChild(opts);
+      if (d.allowText) {
+        var row = div('free');
+        free = document.createElement('input');
+        free.type = 'text'; free.placeholder = I('ui.freeAnswer');
+        fin = document.createElement('button');
+        fin.className = 'primary'; fin.textContent = I('ui.answer');
+        fin.onclick = function () { answer(free.value); };
+        free.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); answer(free.value); } });
+        row.appendChild(free); row.appendChild(fin);
+        card.appendChild(row);
+      }
+      add(card);
+  }
+  // Ожидающие подтверждения и вопросы (окно могло перезагрузиться, пока ход ждёт).
+  function loadPending() {
+    return fetch('/api/pending').then(function (r) { return r.json(); }).then(function (p) {
+      (p.approvals || []).forEach(function (d) { if (!pendingShown[d.id]) { pendingShown[d.id] = 1; renderApprove(d); } });
+      (p.asks || []).forEach(function (d) { if (!pendingShown[d.id]) { pendingShown[d.id] = 1; renderAsk(d); } });
+    }).catch(function () {});
+  }
+  var pendingShown = {};
   function connect() {
     es = new EventSource('/api/events');
     es.onopen = function () { connectionBack(); poll(); };
@@ -660,27 +751,7 @@
         }
       }
     });
-    es.addEventListener('approve_request', function (e) {
-      var d = JSON.parse(e.data);
-      var card = div('approve' + (d.workerId ? ' wkreq' : ''));
-      if (d.workerId) card.appendChild(div('', I('ui.workerOf', { title: d.workerTitle || d.workerId })));
-      card.appendChild(div('', I('ui.approveWants') + ' ' + approveTitle(d.name)));
-      var what = div('what', approveWhat(d));
-      var row = div('row');
-      var ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = I('ui.allow');
-      var no = document.createElement('button'); no.textContent = I('ui.deny');
-      function answer(allow) {
-        ok.disabled = no.disabled = true;
-        card.classList.add('done');
-        what.appendChild(document.createTextNode('\n— ' + (allow ? I('ui.approved') : I('ui.denied'))));
-        api('/api/approve', { id: d.id, allow: allow });
-      }
-      ok.onclick = function () { answer(true); };
-      no.onclick = function () { answer(false); };
-      row.appendChild(ok); row.appendChild(no);
-      card.appendChild(what); card.appendChild(row);
-      add(card);
-    });
+    es.addEventListener('approve_request', function (e) { renderApprove(JSON.parse(e.data)); });
     es.addEventListener('todo', function (e) { renderPlan(JSON.parse(e.data)); });
     es.addEventListener('worker_update', function (e) {
       var w = JSON.parse(e.data);
@@ -695,43 +766,13 @@
       if (wvId === d.id) scheduleWorkerView();
     });
     es.addEventListener('morning_update', function () { pollMorning(); });
-    es.addEventListener('ask_user', function (e) {
+    es.addEventListener('chat_opened', function () { loadCurrent(); });
+    es.addEventListener('ask_answered', function (e) {
       var d = JSON.parse(e.data);
-      endLive();
-      var card = div('approve ask');
-      card.appendChild(div('', I('ui.agentQuestion')));
-      var what = div('what', String(d.question || ''));
-      card.appendChild(what);
-      var opts = div('opts');
-      var free = null, fin = null;
-      function answer(text) {
-        text = String(text || '').trim();
-        if (!text) return;
-        Array.prototype.forEach.call(card.querySelectorAll('button, input'), function (b) { b.disabled = true; });
-        card.classList.add('done');
-        what.appendChild(document.createTextNode('\n— ' + I('ui.answerWas') + ' ' + text));
-        api('/api/answer', { id: d.id, answer: text });
-      }
-      (d.options || []).forEach(function (o) {
-        var b = document.createElement('button');
-        b.textContent = String(o);
-        b.onclick = function () { answer(o); };
-        opts.appendChild(b);
-      });
-      card.appendChild(opts);
-      if (d.allowText) {
-        var row = div('free');
-        free = document.createElement('input');
-        free.type = 'text'; free.placeholder = I('ui.freeAnswer');
-        fin = document.createElement('button');
-        fin.className = 'primary'; fin.textContent = I('ui.answer');
-        fin.onclick = function () { answer(free.value); };
-        free.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); answer(free.value); } });
-        row.appendChild(free); row.appendChild(fin);
-        card.appendChild(row);
-      }
-      add(card);
+      var f = askCards[d.id];
+      if (f) { delete askCards[d.id]; f(String(d.answer || '')); }
     });
+    es.addEventListener('ask_user', function (e) { renderAsk(JSON.parse(e.data)); });
     es.addEventListener('report', function (e) {
       var d = JSON.parse(e.data);
       endLive();
@@ -1004,6 +1045,8 @@
       if (c.cwd) $('cwd').value = c.cwd;
       chatConnId = c.connectionId || '';
       refreshChatConn();
+      pendingShown = {};
+      loadPending();
       return refreshChats();
     }).catch(function () {});
   }
@@ -1457,11 +1500,12 @@
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
   }
-  var secKeys = ['general', 'conns', 'workers', 'remote', 'agent', 'skills', 'about'];
+  var secKeys = ['general', 'conns', 'workers', 'remote', 'phone', 'agent', 'skills', 'about'];
   function showSection(id) {
     if (secKeys.indexOf(id) < 0) id = 'general';
     Array.prototype.forEach.call(document.querySelectorAll('#setBody .setSec'), function (e) { e.classList.toggle('on', e.getAttribute('data-sec') === id); });
     Array.prototype.forEach.call(document.querySelectorAll('#setMenu .setMenuItem'), function (e) { e.classList.toggle('on', e.getAttribute('data-sec') === id); });
+    phoneWatch(id === 'phone');
     try { localStorage.setItem('la.setSection', id); } catch (e) {}
   }
   function clearDots() { Array.prototype.forEach.call(document.querySelectorAll('#setMenu .setMenuItem'), function (e) { e.classList.remove('dirty'); }); }
@@ -1494,6 +1538,10 @@
       };
       $('setLang').value = s.language || currentLang;
       $('setAutostart').checked = s.autostart === true;
+      $('setPhoneRelayUrl').value = s.phoneRelayUrl || '';
+      $('setPhoneEnabled').checked = s.phoneLinkEnabled === true;
+      $('setPhoneRelayKey').value = '';
+      setRelayKeyState(s.phoneRelayKeySet === true);
       var wsel = $('setWorkerConn'); wsel.innerHTML = '';
       var o0 = document.createElement('option'); o0.value = ''; o0.textContent = I('ui.workerConnAsk'); wsel.appendChild(o0);
       conns.forEach(function (c) { if (!c.id) return; var o = document.createElement('option'); o.value = c.id; o.textContent = (c.name || c.id) + ' — ' + (c.model || ''); wsel.appendChild(o); });
@@ -1545,7 +1593,7 @@
   $('setSkillDirs').onchange = function () {
     fetch('/api/skills?dirs=' + encodeURIComponent($('setSkillDirs').value)).then(function (r) { return r.json(); }).then(function (d) { renderSkills(d.skills || []); }).catch(function () {});
   };
-  function closeSettings() { $('setBack').className = ''; clearDots(); }
+  function closeSettings() { $('setBack').className = ''; clearDots(); phoneWatch(false); }
   $('setBtn').onclick = function () { openSettings(''); };
   $('setCancel').onclick = closeSettings;
   // «Сбросить по умолчанию»: пустые поля = значения из i18n. Сохраняется отдельным запросом.
@@ -1656,6 +1704,162 @@
       setMsg(I('ui.winPassSaved'));
     }).catch(function () { $('setWinPass').value = ''; setMsg(I('ui.winPassFail'), 'err'); });
   };
+  // «Телефон»: статус и устройства опрашиваются каждые 5 с, только пока открыт раздел.
+  var phoneTimer = null, phoneCountdown = null;
+  function phoneMsg(text, cls) { $('setPhoneMsg').textContent = text || ''; $('setPhoneMsg').className = cls || ''; }
+  function hintEl(text) {
+    var d = document.createElement('div');
+    d.className = 'hint'; d.style.cssText = 'color:var(--dim);display:block';
+    d.textContent = text;
+    return d;
+  }
+  function hhmm(v) {
+    var d = v ? new Date(v) : null;
+    if (!d || isNaN(d.getTime())) return '--:--';
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function setRelayKeyState(on) {
+    $('setPhoneRelayKeyState').textContent = on ? I('phone.keySet') : I('phone.keyNotSet');
+    $('setPhoneRelayKeyState').style.color = on ? 'var(--ok, #6c6)' : 'var(--dim)';
+  }
+  function phoneWatch(on) {
+    if (phoneTimer) { clearInterval(phoneTimer); phoneTimer = null; }
+    if (!on) return;
+    pollPhone();
+    loadSecrets();
+    phoneTimer = setInterval(function () { pollPhone(); }, 5000);
+  }
+  function pollPhone() {
+    fetch('/api/phone').then(function (r) { return r.json(); }).then(renderPhone).catch(function () {});
+  }
+  function renderPhone(p) {
+    var st = $('setPhoneState');
+    if (!p.enabled) st.textContent = I('phone.disabled');
+    else if (p.connected) st.textContent = I('phone.online');
+    else st.textContent = I('phone.noLink', { time: hhmm(p.lastOkAt) });
+    st.style.color = p.connected ? 'var(--ok, #6c6)' : 'var(--dim)';
+    if (p.lastError) st.textContent += ' — ' + p.lastError;
+    var box = $('setPhoneDevices');
+    box.innerHTML = '';
+    var list = p.devices || [];
+    if (!list.length) { box.appendChild(hintEl(I('phone.noDevices'))); return; }
+    list.forEach(function (d) {
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0';
+      var name = document.createElement('span');
+      name.style.flex = '1';
+      name.textContent = (d.deviceName || d.id) + ' — ' + I('phone.lastSeen') + ' ' + hhmm(d.lastSeenAt);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = I('phone.revoke');
+      btn.onclick = function () {
+        postJson('/api/phone/revoke', { id: d.id }).then(function (r) {
+          phoneMsg(r.ok ? I('phone.revoked') : (r.data.error || I('ui.error')), r.ok ? 'ok' : 'err');
+          pollPhone();
+        }).catch(function (e) { phoneMsg(I('ui.error') + ' ' + e.message, 'err'); });
+      };
+      row.appendChild(name);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  }
+  $('setPhonePair').onclick = function () {
+    postJson('/api/phone/pair', {}).then(function (r) {
+      if (!r.ok) { phoneMsg(r.data.error || I('ui.error'), 'err'); return; }
+      var d = r.data;
+      var q = $('setPhoneQr');
+      q.innerHTML = '';
+      var img = document.createElement('img');
+      img.alt = 'QR';
+      img.width = 220; img.height = 220;
+      img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(d.svg || '');
+      var line = document.createElement('input');
+      line.type = 'text'; line.readOnly = true; line.value = d.url || ''; line.style.width = '100%';
+      var copy = document.createElement('button');
+      copy.type = 'button'; copy.textContent = I('phone.copy');
+      copy.onclick = function () {
+        line.select();
+        if (navigator.clipboard) navigator.clipboard.writeText(line.value).catch(function () {});
+      };
+      var cd = document.createElement('span');
+      cd.style.marginLeft = '8px';
+      q.appendChild(img);
+      q.appendChild(line);
+      q.appendChild(copy);
+      q.appendChild(cd);
+      var exp = new Date(d.expiresAt).getTime();
+      if (isNaN(exp)) exp = Date.now() + 300000;
+      if (phoneCountdown) clearInterval(phoneCountdown);
+      var tick = function () {
+        var left = Math.ceil((exp - Date.now()) / 1000);
+        if (left <= 0) {
+          clearInterval(phoneCountdown); phoneCountdown = null;
+          cd.textContent = I('phone.expired');
+          if (img.parentNode) img.parentNode.removeChild(img);
+          line.value = '';
+          return;
+        }
+        cd.textContent = I('phone.expiresIn', { time: ('0' + Math.floor(left / 60)).slice(-2) + ':' + ('0' + (left % 60)).slice(-2) });
+      };
+      tick();
+      phoneCountdown = setInterval(tick, 1000);
+    }).catch(function (e) { phoneMsg(I('ui.error') + ' ' + e.message, 'err'); });
+  };
+  $('setPhoneRotate').onclick = function () {
+    if (!confirm(I('phone.rotateConfirm'))) return;
+    postJson('/api/phone/rotate', {}).then(function (r) {
+      phoneMsg(r.ok ? I('phone.rotated') : (r.data.error || I('ui.error')), r.ok ? 'ok' : 'err');
+      pollPhone();
+    }).catch(function (e) { phoneMsg(I('ui.error') + ' ' + e.message, 'err'); });
+  };
+  $('setPhoneRelayKeySave').onclick = function () {
+    var k = $('setPhoneRelayKey').value;
+    if (!k) { phoneMsg(I('phone.keyEmpty'), 'err'); return; }
+    postJson('/api/phone/relaykey', { key: k }).then(function (r) {
+      $('setPhoneRelayKey').value = '';
+      if (!r.ok) { phoneMsg(r.data.error || I('ui.saveFailed'), 'err'); return; }
+      setRelayKeyState(true);
+      phoneMsg(I('phone.keySaved'), 'ok');
+    }).catch(function (e) { $('setPhoneRelayKey').value = ''; phoneMsg(I('ui.error') + ' ' + e.message, 'err'); });
+  };
+  function loadSecrets() {
+    fetch('/api/phone/secrets').then(function (r) { return r.json(); }).then(function (d) {
+      var box = $('setPhoneSecrets');
+      box.innerHTML = '';
+      var names = d.names || [];
+      if (!names.length) { box.appendChild(hintEl(I('phone.noSecrets'))); return; }
+      names.forEach(function (n) {
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:3px 0';
+        var name = document.createElement('span');
+        name.style.flex = '1';
+        name.textContent = n;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = I('phone.secDelete');
+        btn.onclick = function () {
+          postJson('/api/phone/secrets/delete', { name: n }).then(function (r) {
+            if (!r.ok) phoneMsg(r.data.error || I('ui.error'), 'err');
+            loadSecrets();
+          }).catch(function (e) { phoneMsg(I('ui.error') + ' ' + e.message, 'err'); });
+        };
+        row.appendChild(name);
+        row.appendChild(btn);
+        box.appendChild(row);
+      });
+    }).catch(function () {});
+  }
+  $('setPhoneSecAdd').onclick = function () {
+    var name = $('setPhoneSecName').value.trim(), value = $('setPhoneSecValue').value;
+    if (!name || !value) { phoneMsg(I('phone.secEmpty'), 'err'); return; }
+    postJson('/api/phone/secrets', { name: name, value: value }).then(function (r) {
+      $('setPhoneSecValue').value = '';
+      if (!r.ok) { phoneMsg(r.data.error || I('ui.saveFailed'), 'err'); return; }
+      $('setPhoneSecName').value = '';
+      phoneMsg(I('phone.secSaved'), 'ok');
+      loadSecrets();
+    }).catch(function (e) { $('setPhoneSecValue').value = ''; phoneMsg(I('ui.error') + ' ' + e.message, 'err'); });
+  };
   $('setSave').onclick = function () {
     var body = {
       winHosts: parseWinHosts($('setWinHosts').value),
@@ -1666,7 +1870,9 @@
       skillDirs: $('setSkillDirs').value, disabledSkills: skillOff,
       autostart: $('setAutostart').checked,
       workerConnectionId: $('setWorkerConn').value,
-      workerCheckMin: Number($('setWorkerCheck').value)
+      workerCheckMin: Number($('setWorkerCheck').value),
+      phoneRelayUrl: $('setPhoneRelayUrl').value.trim(),
+      phoneLinkEnabled: $('setPhoneEnabled').checked
     };
     var list = conns.map(function (c) {
       var o = { id: c.id || undefined, name: c.name, baseUrl: c.baseUrl, model: c.model, contextTokens: c.contextTokens || undefined, dailyLimit: c.dailyLimit };

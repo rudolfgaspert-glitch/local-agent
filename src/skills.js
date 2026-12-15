@@ -3,7 +3,7 @@
 // и выполняется при каждом ходе агента и при открытии настроек.
 import fs from 'node:fs'
 import path from 'node:path'
-import { config } from './config.js'
+import { config, appDataDir } from './config.js'
 import { expandEnv } from './profile.js'
 import { t } from './i18n/index.js'
 
@@ -43,7 +43,17 @@ function parseFrontmatter(text) {
 }
 
 export function skillDirList(dirs) {
-  return (dirs || config.skillDirs || []).map((d) => path.normalize(expandEnv(d))).filter(Boolean)
+  const builtin = path.normalize(path.join(appDataDir, 'skills'))
+  const key = (d) => d.toLowerCase()
+  const seen = new Set([key(builtin)])
+  const out = []
+  for (const d of (dirs || config.skillDirs || []).map((d) => path.normalize(expandEnv(d))).filter(Boolean)) {
+    if (seen.has(key(d))) continue
+    seen.add(key(d))
+    out.push(d)
+  }
+  out.push(builtin)
+  return out
 }
 
 // Все найденные навыки: [{name, description, dir, file, enabled}]. При совпадении имён побеждает

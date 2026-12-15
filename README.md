@@ -41,6 +41,22 @@ npm run build          # dist\<профиль>\local-agent.exe и LocalAgent-Set
 
 Необязательный центр памяти (внешний сервис долгосрочной памяти) выключен, пока не задан его адрес в файле `~/.local-agent/memcenter.json` (поле `base`) или в профиле (`memBase`, `memConfig`).
 
+## Телефон и планшет (с версии 1.2.0)
+
+Телефон, планшет или Mac с браузером работает только как просмотр и пульт: всё выполняется на ПК.
+
+- Связь идёт через ваш собственный relay (папка `relay/`, Docker или `node relay/server.mjs`, см. `relay/README.md`). Relay нужно поставить за HTTPS (WebCrypto работает только по HTTPS), например `https://relay.example.com`.
+- Настройка:
+  1. Запустите relay с переменной `AGENT_TOKEN`.
+  2. В программе: Настройки → Телефон: адрес relay, ключ relay, включите опцию.
+  3. Нажмите «Подключить телефон» и отсканируйте QR-код камерой телефона.
+  4. В меню Chrome выберите «Установить приложение» (Install app), в Safari — «На экран «Домой»» (Add to Home Screen).
+- Шифрование сквозное: AES-256-GCM. Ключ находится только во фрагменте QR-ссылки; relay видит лишь метаданные.
+- Секреты хранятся на ПК (DPAPI). В задачах используются по имени `{{secret:name}}`; на телефон и в модель в ходе телефонных задач не передаются, показываются как `***`.
+- Задачи с телефона выполняются в ограниченном режиме «phone»: чтение и запись только в рабочей папке для телефона, короткий список команд только для чтения; всё остальное требует подтверждения на ПК. Опасные команды с телефона подтвердить нельзя.
+- Задачи попадают только в чат «📱 Телефон» или в новый чат. Если агент занят, запросы ставятся в очередь.
+- Нативного APK нет: приложение собирает сам Chrome при установке.
+
 ## English
 
 Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server (llama.cpp, Ollama, LM Studio, ...). It reads and edits files, runs PowerShell commands, searches code and can optionally use SSH.
@@ -48,6 +64,18 @@ Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server
 - Download `LocalAgent-Setup.exe` from **Releases** and run it (no admin rights). The exe is unsigned, so SmartScreen may warn: "More info" -> "Run anyway".
 - On first run the Settings dialog asks for your LLM server address (for example `http://your-server:port`); the API key is optional and stored DPAPI-encrypted.
 - Build from source: `npm ci && npm run build` (Node.js 26+, Windows). Custom defaults: copy `profiles/example.local.json.txt` to `profiles/<name>.local.json`.
+
+## Phone and tablet (since 1.2.0)
+
+A phone, tablet or Mac browser is only a viewer and remote control; everything runs on the PC.
+
+- Connection goes through your own relay (folder `relay/`, Docker or `node relay/server.mjs`, see `relay/README.md`) behind HTTPS (WebCrypto requires HTTPS), e.g. `https://relay.example.com`.
+- Setup: start the relay with `AGENT_TOKEN` → Settings → Phone: relay address, relay key, enable → «Connect phone» → scan the QR code with the phone camera → Chrome menu «Install app» / Safari «Add to Home Screen».
+- End-to-end encryption: AES-256-GCM. The key exists only in the QR code fragment; the relay sees metadata only.
+- Secrets are stored on the PC (DPAPI) and used by name `{{secret:name}}`; they are never sent to the phone or to the model during phone turns (shown as `***`).
+- Phone turns run in a restricted «phone» mode: reads and writes only in the phone-work folder, a short list of read-only commands; everything else needs approval on the PC. Dangerous commands cannot be approved from the phone.
+- Tasks go only to the «📱 Phone» chat or a new chat; requests are queued when the agent is busy.
+- No native APK: Chrome builds the app itself on «Install».
 
 ## Лицензия / License
 

@@ -403,6 +403,7 @@ async function loop(rec, gen) {
       await runAgentTurn(msg, rec.history, {
         conn,
         cwd: rec.w.cwd,
+        turnMode: rec.w.turnMode || '',
         signal,
         idleMs: 330000,
         systemExtra: t('prompt.workerRules') + (rec.w.taskFile ? ' ' + t('prompt.workerTaskFile', { file: rec.w.taskFile }) : ''),
@@ -534,7 +535,7 @@ const MAX_DEFER_STREAK = 3
 
 async function approve(rec, gen, signal, name, args) {
   const policy = hooks.getPolicy() || {}
-  const verdict = decide(name, args, policy.mode, rec.w.cwd, policy.allowCommands)
+  const verdict = decide(name, args, policy.mode, rec.w.cwd, policy.allowCommands, rec.w.turnMode || '')
   if (verdict === 'allow') { rec.deferStreak = 0; return true }
   if (nightActive(policy.nightMode) && name.startsWith('screen_')) {
     logLine(rec, `отказ: ${name} недоступен в ночном режиме`)
@@ -639,7 +640,7 @@ function writeTaskFile(rec) {
   }
 }
 
-export function createWorker({ title, task, cwd, connectionId, foreman = false, parentChatId = '' } = {}) {
+export function createWorker({ title, task, cwd, connectionId, foreman = false, parentChatId = '', turnMode = '' } = {}) {
   const id = 'w' + Date.now().toString(36)
   const dir = path.resolve(String(cwd || '').trim() || process.cwd())
   fs.mkdirSync(dir, { recursive: true })
@@ -656,6 +657,7 @@ export function createWorker({ title, task, cwd, connectionId, foreman = false, 
       updatedAt: now,
       foreman: Boolean(foreman),
       parentChatId: typeof parentChatId === 'string' ? parentChatId : '',
+      turnMode: turnMode === 'phone' ? 'phone' : '',
       reviews: 0,
       lastCheckAt: null,
       summary: ''

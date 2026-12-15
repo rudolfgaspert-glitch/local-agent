@@ -10,6 +10,16 @@ export const settingsFile = path.join(appData, 'settings.json')
 export const apiKeyFile = path.join(appData, 'api.key')
 export const keysDir = path.join(appData, 'keys')
 
+// Встроенные навыки лежат рядом с exe (<папка exe>\skills); добавляются к путям профиля, только если папка есть.
+function withExeSkills(dirs) {
+  const list = Array.isArray(dirs) ? [...dirs] : []
+  try {
+    const dir = path.join(path.dirname(process.execPath), 'skills')
+    if (fs.existsSync(dir) && !list.some((d) => String(d).toLowerCase() === dir.toLowerCase())) list.push(dir)
+  } catch { /* нет доступа */ }
+  return list
+}
+
 export const defaults = {
   baseUrl: profile.baseUrl,
   model: profile.model,
@@ -18,7 +28,7 @@ export const defaults = {
   sshUser: profile.sshUser,
   sshKey: profile.sshKey,
   networkHint: profile.networkHint,
-  skillDirs: profile.skillDirs
+  skillDirs: withExeSkills(profile.skillDirs).concat(path.join(appData, 'skills'))
 }
 
 export const config = {
@@ -274,7 +284,7 @@ try {
 }
 
 // ---------- ключ API: DPAPI через скрытый PowerShell, значение только через stdin ----------
-function runPs(script, input) {
+export function runPs(script, input) {
   return new Promise((resolve, reject) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
       windowsHide: true,
@@ -296,8 +306,27 @@ function runPs(script, input) {
   })
 }
 
-const PS_PROTECT = '$k=[Console]::In.ReadToEnd().Trim(); ConvertTo-SecureString $k -AsPlainText -Force | ConvertFrom-SecureString'
-const PS_UNPROTECT = '$e=[Console]::In.ReadToEnd().Trim(); $s=ConvertTo-SecureString $e; $b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); try { [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }'
+export const PS_PROTECT = '$k=[Console]::In.ReadToEnd().Trim(); ConvertTo-SecureString $k -AsPlainText -Force | ConvertFrom-SecureString'
+export const PS_UNPROTECT = '$e=[Console]::In.ReadToEnd().Trim(); $s=ConvertTo-SecureString $e; $b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); try { [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }'
+
+// Общие помощники DPAPI для произвольных файлов (секреты, ключи связи с телефоном).
+export async function dpapiWriteFile(file, value) {
+  const v = String(value ?? '')
+  if (!v) throw new Error('Пустое значение')
+  const encrypted = await runPs(PS_PROTECT, v)
+  if (!encrypted) throw new Error('Не удалось зашифровать значение')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, encrypted, 'utf8')
+}
+
+export async function dpapiReadFile(file) {
+  try {
+    if (!fs.existsSync(file)) return ''
+    return await runPs(PS_UNPROTECT, fs.readFileSync(file, 'utf8'))
+  } catch {
+    return ''
+  }
+}
 
 const CONN_ID_RE = /^[a-z0-9_-]{1,32}$/i
 const connKeyCache = new Map()

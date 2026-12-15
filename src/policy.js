@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { appDataDir } from './config.js'
 
 const SAFE_WORDS = [
   'test-connection', 'test-netconnection', 'test-path', 'resolve-dnsname',
@@ -87,13 +88,102 @@ const READ_ONLY = new Set(['read_file', 'list_dir', 'search_files', 'job_status'
 // Действия на экране ВМ требуют подтверждения владельца в любом режиме, включая full.
 const SCREEN_ACTIONS = new Set(['screen_click', 'screen_type', 'screen_key'])
 
-export function decide(name, args, mode, cwd, extra = []) {
+// ---------- режим phone (ход с телефона): узкий белый список с проверкой аргументов ----------
+const PHONE_BAD_CHARS = /[(){}@'",;|&`$<>%\r\n\t]/
+const HOST_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/
+const UNIT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/
+const COUNT_FLAGS = new Set(['-n', '-c', '-count'])
+const oneOf = (args, ...ok) => args.length === 0 || (args.length === 1 && ok.includes(args[0])) // флаги регистрозависимы
+
+function pingArgsOk(args) {
+  let host = 0
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]
+    if (COUNT_FLAGS.has(a.toLowerCase())) {
+      if (!/^\d{1,2}$/.test(args[i + 1] || '')) return false
+      i += 1
+    } else if (HOST_RE.test(a)) host += 1
+    else return false
+  }
+  return host === 1
+}
+
+const PHONE_CMDS = {
+  'ping': pingArgsOk,
+  'test-connection': pingArgsOk,
+  'test-netconnection': (a) => a.length === 1 && HOST_RE.test(a[0]),
+  'ipconfig': (a) => a.length === 0 || (a.length === 1 && a[0].toLowerCase() === '/all'),
+  'nslookup': (a) => a.length === 1 && HOST_RE.test(a[0]),
+  'hostname': (a) => a.length === 0,
+  'nvidia-smi': (a) => oneOf(a, '-q', '-L'),
+  'git status': (a) => a.every((x) => /^(--short|--branch|-s|-b)$/.test(x)),
+  'git log': (a) => a.every((x) => /^(--oneline|--short|--stat|--graph|-\d{1,2})$/.test(x)),
+  'systemctl status': (a) => a.length === 1 && UNIT_RE.test(a[0]),
+  'docker ps': (a) => oneOf(a, '-a'),
+  'df': (a) => oneOf(a, '-h'),
+  'uptime': (a) => oneOf(a, '-p')
+}
+
+export function isPhoneSafeCommand(cmd) {
+  if (typeof cmd !== 'string' || !cmd.trim()) return false
+  if (PHONE_BAD_CHARS.test(cmd) || FORBIDDEN.some((re) => re.test(cmd))) return false
+  if (/\benv:|\bprintenv\b|-EncodedCommand/i.test(cmd)) return false
+  const words = cmd.trim().split(/\s+/)
+  const first = words[0].toLowerCase()
+  const two = words.slice(0, 2).join(' ').toLowerCase()
+  if (PHONE_CMDS[two]) return PHONE_CMDS[two](words.slice(2))
+  if (PHONE_CMDS[first]) return PHONE_CMDS[first](words.slice(1))
+  return false
+}
+
+const PHONE_FS = new Set(['read_file', 'list_dir', 'search_files'])
+const PHONE_PATH_KEYS = ['path', 'dir', 'directory', 'root', 'cwd', 'file']
+
+function insideCwd(p, cwd) {
+  if (typeof p !== 'string' || !cwd) return false
+  if (/^~|[%$]/.test(p)) return false
+  const rel = path.relative(path.resolve(cwd), path.resolve(cwd, p))
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+// Явный белый список: всё, чего здесь нет, в ходе phone — ask (без отката к режиму safe).
+const PHONE_ALLOW_ALWAYS = new Set(['todo', 'ask_user', 'use_skill', 'mem_search', 'mem_ls', 'mem_read', 'phone_send', 'phone_note', 'ping', 'check_port'])
+
+function decidePhone(name, args, mode, cwd, extra) {
+  let raw = ''
+  try { raw = JSON.stringify(args ?? {}) } catch { raw = '' }
+  if (raw.includes('{{secret:')) return 'ask'
+  if (mode === 'ask_all' && (name === 'phone_send' || name === 'phone_note' || (!PHONE_ALLOW_ALWAYS.has(name) && !PHONE_FS.has(name)))) return 'ask'
+  if (PHONE_ALLOW_ALWAYS.has(name)) return 'allow'
+  if (PHONE_FS.has(name)) {
+    if (!cwd) return 'ask'
+    for (const k of PHONE_PATH_KEYS) {
+      const v = args?.[k]
+      if (v === undefined || v === null || v === '') continue
+      if (!insideCwd(v, cwd)) return 'ask'
+    }
+    return 'allow'
+  }
+  if (name === 'write_file' || name === 'edit_file') {
+    if (typeof args?.path !== 'string' || !args.path || !cwd || !insideCwd(args.path, cwd)) return 'ask'
+    // данные приложения и ключи: только phone-work
+    const target = path.resolve(cwd, args.path)
+    const within = (dir) => { const rel = path.relative(path.resolve(dir), target); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) }
+    if (within(appDataDir) && !within(path.join(appDataDir, 'phone-work'))) return 'ask'
+    return 'allow'
+  }
+  if (name === 'run_command' || name === 'ssh' || name === 'remote_ps') return isPhoneSafeCommand(args?.command) ? 'allow' : 'ask'
+  return 'ask' // memory_add/remove, mem_write, job_*, screen_*, worker-подобное и всё прочее
+}
+
+export function decide(name, args, mode, cwd, extra = [], turnMode = '') {
   if (SCREEN_ACTIONS.has(name)) return 'ask'
+  if (turnMode === 'phone') return decidePhone(name, args, mode, cwd, extra)
   if (mode === 'full') return 'allow'
   if (READ_ONLY.has(name)) return 'allow'
   if (mode === 'ask_all') return 'ask'
   // safe
-  if (name === 'job_stop') return 'allow'
+  if (name === 'job_stop' || name === 'phone_send' || name === 'phone_note') return 'allow'
   if (name === 'run_command' || name === 'remote_ps' || name === 'job_start') return isSafeCommand(args?.command, extra) ? 'allow' : 'ask'
   if (name === 'memory_add' || name === 'memory_remove') return 'allow'
   if (name === 'ssh') return isSafeLinuxCommand(args?.command) ? 'allow' : 'ask'

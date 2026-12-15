@@ -3,7 +3,8 @@ import { config, connVision, getConnection } from './config.js'
 import { hasScreenHosts, SCREEN_ACTIONS, SCREEN_ACTION_LIMIT } from './screen.js'
 import { t, languageName } from './i18n/index.js'
 import { chatCompletion, chatCompletionStream, extractToolCalls, extractText, extractReasoning } from './llm.js'
-import { getToolDefinitions, executeTool, memoryBlock } from './tools.js'
+import { getToolDefinitions, executeTool, memoryBlock, redactDeep } from './tools.js'
+import { redactSecrets } from './secrets.js'
 import { skillsBlock } from './skills.js'
 import { ensureBrief, centerBlock } from './memcenter.js'
 
@@ -27,7 +28,9 @@ function defaultExamples() {
   return t('prompt.defaultExamples')
 }
 
-const APPROVAL_TOOLS = new Set(['run_command', 'write_file', 'edit_file', 'ssh', 'remote_ps', 'memory_add', 'memory_remove', 'mem_write', 'job_start', 'job_stop', 'screen_click', 'screen_type', 'screen_key'])
+// Ход с телефона: решение политики запрашивается для КАЖДОГО инструмента, кроме этих внутренних.
+const PHONE_NO_APPROVE = new Set(['todo', 'ask_user', 'use_skill', 'mem_search', 'mem_ls', 'mem_read'])
+const APPROVAL_TOOLS = new Set(['run_command', 'write_file', 'edit_file', 'ssh', 'remote_ps', 'memory_add', 'memory_remove', 'mem_write', 'job_start', 'job_stop', 'screen_click', 'screen_type', 'screen_key', 'phone_send', 'phone_note'])
 
 // Системный промпт запроса к модели. Порядок блоков: промпт → правила выбора инструментов →
 // строка языка → образцы поведения → SSH-хосты → сеть пользователя → память.
@@ -232,7 +235,7 @@ async function runTurn(userMessage, history, opts) {
         let allowed = true
         const isExtra = extraNames.has(name) && typeof opts.extraExec === 'function'
         const overLimit = SCREEN_ACTIONS.has(name) && (screenActions += 1) > SCREEN_ACTION_LIMIT
-        if (!isExtra && !overLimit && typeof approve === 'function' && APPROVAL_TOOLS.has(name)) {
+        if (!isExtra && !overLimit && typeof approve === 'function' && (APPROVAL_TOOLS.has(name) || (opts.turnMode === 'phone' && !PHONE_NO_APPROVE.has(name)))) {
           allowed = await approve(name, args)
         }
         const noApprover = SCREEN_ACTIONS.has(name) && typeof approve !== 'function'
@@ -256,6 +259,8 @@ async function runTurn(userMessage, history, opts) {
           result = { ...result }
           delete result.image
         }
+        // ход с телефона: модель и история видят только замаскированный результат
+        if (opts.turnMode === 'phone') result = redactDeep(result)
         if (typeof onToolResult === 'function') onToolResult(name, result, toolCall.id, shot)
         history.push({
           role: 'tool',
@@ -277,8 +282,9 @@ async function runTurn(userMessage, history, opts) {
       continue
     }
 
-    history.push({ role: 'assistant', content: text })
-    return { text, reasoning, iterations: iteration }
+    const outText = opts.turnMode === 'phone' ? redactSecrets(text) : text
+    history.push({ role: 'assistant', content: outText })
+    return { text: outText, reasoning, iterations: iteration }
   }
 
   // Лимит шагов: финальный вызов без инструментов, чтобы получить текстовую сводку.

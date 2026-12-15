@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#101418">
+  <title>Local Agent</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1 id="title">Local Agent</h1></header>
+  <main>
+    <p id="msg" class="msg hidden" role="status"></p>
+
+    <section id="pairing" class="hidden">
+      <h2 data-i18n="pairingTitle"></h2>
+      <p data-i18n="pairingHint"></p>
+    </section>
+
+    <section id="expired" class="hidden">
+      <p id="expired-text"></p>
+    </section>
+
+    <nav id="nav" class="hidden">
+      <button type="button" data-screen="status" data-i18n="tabStatus"></button>
+      <button type="button" data-screen="task" data-i18n="tabTask"></button>
+      <button type="button" data-screen="attention" data-i18n="tabAttention"></button>
+      <button type="button" data-screen="notes" data-i18n="tabNotes"></button>
+    </nav>
+
+    <section id="s-status" class="screen hidden">
+      <p id="st-conn"></p>
+      <p id="st-mode" class="note"></p>
+      <h2 data-i18n="chats"></h2>
+      <ul id="st-chats" class="list"></ul>
+      <h2 data-i18n="workers"></h2>
+      <ul id="st-workers" class="list"></ul>
+    </section>
+
+    <section id="s-task" class="screen hidden">
+      <form id="task-form" class="card">
+        <label for="task-chat" data-i18n="chatLabel"></label>
+        <select id="task-chat"></select>
+        <label for="task-text" data-i18n="taskLabel"></label>
+        <textarea id="task-text" rows="4" maxlength="5000"></textarea>
+        <button type="submit" id="task-send" data-i18n="send"></button>
+      </form>
+      <h2 data-i18n="feed"></h2>
+      <ul id="feed" class="list"></ul>
+    </section>
+
+    <section id="s-attention" class="screen hidden">
+      <ul id="attention" class="list"></ul>
+    </section>
+
+    <section id="s-notes" class="screen hidden">
+      <form id="note-form" class="card">
+        <label for="note-text" data-i18n="noteText"></label>
+        <textarea id="note-text" rows="3" maxlength="2000"></textarea>
+        <button type="submit" id="note-add" data-i18n="add"></button>
+      </form>
+      <ul id="notes" class="list"></ul>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

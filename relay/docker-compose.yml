@@ -1,0 +1,23 @@
+services:
+  la-relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: "8430"
+      DATA_DIR: /var/lib/la-relay
+      # Общий секрет ПК ↔ релей. Берётся из файла .env рядом с этим compose-файлом
+      AGENT_TOKEN: ${AGENT_TOKEN:?задайте AGENT_TOKEN в .env}
+      # IP nginx, с которого приходят запросы (для X-Forwarded-For), например 192.168.1.10
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-}
+      # Публичный адрес релея, например https://link.example.com
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    ports:
+      # По умолчанию порт виден только с этого хоста (nginx на том же хосте).
+      # Если nginx стоит на другом хосте, замените на "8430:8430" или "192.168.1.20:8430:8430"
+      # и ограничьте доступ к порту файрволом: открыт должен быть только nginx.
+      - "127.0.0.1:8430:8430"
+    volumes:
+      - la-relay-data:/var/lib/la-relay
+
+volumes:
+  la-relay-data:

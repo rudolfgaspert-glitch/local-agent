@@ -10,6 +10,12 @@ const distRoot = path.join(root, 'dist')
 const uiHtml = fs.readFileSync(path.join(root, 'src', 'ui.html'), 'utf8')
 const setupHtml = fs.readFileSync(path.join(root, 'src', 'setup.html'), 'utf8')
 const iconIco = fs.readFileSync(path.join(root, 'assets', 'icon.ico'))
+// Встроенные навыки: skills/<имя>/SKILL.md вшиваются в бандл строками (Local Agent пишет их в <appData>\skills при старте).
+const builtinSkills = {}
+for (const d of fs.existsSync(path.join(root, 'skills')) ? fs.readdirSync(path.join(root, 'skills')) : []) {
+  const f = path.join(root, 'skills', d, 'SKILL.md')
+  if (fs.existsSync(f)) builtinSkills[d] = fs.readFileSync(f, 'utf8')
+}
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
 
 
@@ -42,6 +48,7 @@ async function buildProfile(name) {
       __UI_HTML__: JSON.stringify(uiHtml),
       __SETUP_HTML__: JSON.stringify(setupHtml),
       __ICON_B64__: JSON.stringify(iconIco.toString('base64')),
+      __BUILTIN_SKILLS__: JSON.stringify(builtinSkills),
       __APP_VERSION__: JSON.stringify(version),
       __PROFILE__: JSON.stringify(profile)
     },
@@ -72,6 +79,12 @@ async function buildProfile(name) {
   const setupExe = path.join(dist, name === 'github' ? 'LocalAgent-Setup.exe' : `LocalAgent-Setup-${name}.exe`)
   fs.copyFileSync(exe, setupExe)
   fs.copyFileSync(path.join(root, 'assets', 'icon.ico'), path.join(dist, 'icon.ico'))
+  // 5. Встроенные навыки (skills/) — рядом с exe; config.js добавляет <папка exe>\skills к папкам навыков.
+  const skillsSrc = path.join(root, 'skills')
+  if (fs.existsSync(skillsSrc)) {
+    fs.rmSync(path.join(dist, 'skills'), { recursive: true, force: true })
+    fs.cpSync(skillsSrc, path.join(dist, 'skills'), { recursive: true })
+  }
   console.log(`built ${setupExe}`)
   console.log(`built ${exe} (${(fs.statSync(exe).size / 1024 / 1024).toFixed(1)} MB)`)
   return true

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolveTrayIcon, startTray } from './tray.js'
 import { profile } from './profile.js'
-import { config, applyConnection, applyPrompt, normalizeSkillDirs, normalizeHosts, normalizeWinHosts, saveWinPass, hasWinPass,settingsFile, saveApiKey, getApiKey, hasApiKey, isLang, normalizeBaseUrl, getConnection, connVision, saveConnKey, getConnKey, hasConnKey, deleteConnKey } from './config.js'
+import { config, applyConnection, applyPrompt, normalizeSkillDirs, normalizeHosts, normalizeWinHosts, saveWinPass, hasWinPass,settingsFile, saveApiKey, getApiKey, hasApiKey, isLang, normalizeBaseUrl, getConnection, connVision, saveConnKey, getConnKey, hasConnKey, deleteConnKey, appDataDir } from './config.js'
 import { scanSkills } from './skills.js'
 import { usageToday } from './llm.js'
 import { LANGS, DEFAULT_LANG, t, dict } from './i18n/index.js'
@@ -19,6 +19,10 @@ import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs
 import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, hideFinishedWorkers, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection } from './workers.js'
 import { newChat, saveChat, loadChat, listChats, trashChat } from './chats.js'
 import { logTurn } from './memcenter.js'
+import { saveSecret, deleteSecret, listSecrets, refreshSecretCache } from './secrets.js'
+import { qrSvg } from './qr.js'
+import { phoneNotice } from './phonelink.js'
+import { initPhoneLink, stopPhoneLink, phoneState, createPairLink, listDevices, revokeDevice, rotateKey, sendToPhone, statusChanged, savePhoneRelayKey, hasPhoneRelayKey } from './phonelink.js'
 
 const HOST = '127.0.0.1'
 const PORT = Number(process.env.LOCAL_AGENT_PORT) || 8777
@@ -32,6 +36,7 @@ const SETUP_MODE = detectSetupMode()
 // В сборке __APP_VERSION__ подставляется строкой.
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'
 const RESULT_LIMIT = 2000
+const PHONE_WORK = path.join(appDataDir, 'phone-work') // рабочая папка ходов и исполнителей с телефона
 
 // В сборке (build.mjs) __UI_HTML__ подставляется строкой; в dev-режиме читаем файл.
 // __LANG_CODE__, __APP_TITLE__ и __I18N__ заменяются на язык, выбранный в настройках.
@@ -99,7 +104,7 @@ function saveSettings() {
   }
 }
 
-const SETTING_KEYS = ['baseUrl', 'model', 'sshKey', 'sshUser']
+const SETTING_KEYS = ['baseUrl', 'model', 'sshKey', 'sshUser', 'phoneRelayUrl']
 // Промпт, правила выбора инструментов и образцы поведения: хранятся в settings.json и
 // применяются к следующему запросу. Пустое значение = значение по умолчанию из i18n.
 const PROMPT_KEYS = ['systemPrompt', 'toolRules', 'behaviourExamples']
@@ -143,8 +148,35 @@ function loadSettings() {
   return { ...loaded, ...result }
 }
 
+// Встроенные навыки: в сборке вшиты в бандл (__BUILTIN_SKILLS__), в dev читаются из skills\. Пишутся в <appData>\skills.
+function installBuiltinSkills() {
+  try {
+    let skills = {}
+    if (typeof __BUILTIN_SKILLS__ !== 'undefined') skills = __BUILTIN_SKILLS__
+    else {
+      const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills')
+      for (const d of fs.existsSync(root) ? fs.readdirSync(root) : []) {
+        const f = path.join(root, d, 'SKILL.md')
+        if (fs.existsSync(f)) skills[d] = fs.readFileSync(f, 'utf8')
+      }
+    }
+    for (const [name, text] of Object.entries(skills)) {
+      if (!/^[\w-]+$/.test(name)) continue
+      const file = path.join(appDataDir, 'skills', name, 'SKILL.md')
+      let cur = null
+      try { cur = fs.readFileSync(file, 'utf8') } catch { /* нет файла */ }
+      if (cur === text) continue
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, text, 'utf8')
+    }
+  } catch (e) {
+    log('встроенные навыки: ' + (e?.message || e))
+  }
+}
+
 const settings = SETUP_MODE ? {} : loadSettings()
 if (!SETUP_MODE) {
+  installBuiltinSkills()
   if (!settingsExisted) saveSettings()
   config.commandTimeoutMs = settings.commandTimeoutSec * 1000
   // Язык и промпт применяются к текущему процессу: строки интерфейса и messages[0] строятся из них.
@@ -210,8 +242,15 @@ function send(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 }
 
+// Текст вопросов и запросов подтверждения для статуса телефона (id -> данные); чистится по живым id в getStatus.
+const attentionInfo = new Map()
+const PHONE_EVENTS = new Set(['busy', 'ask_user', 'approve_request', 'reply', 'error', 'worker_update', 'morning_update'])
+
 function broadcast(event, data) {
+  if (event === 'ask_user' && data?.id) attentionInfo.set(data.id, { chatId: chat?.id || null, question: data.question, options: data.options, allowText: data.allowText })
+  if (event === 'approve_request' && data?.id) attentionInfo.set(data.id, { chatId: chat?.id || null, name: data.name, args: data.args, workerId: data.workerId, workerTitle: data.workerTitle })
   for (const res of clients) send(res, event, data)
+  if (PHONE_EVENTS.has(event)) statusChanged()
   if (event !== 'chat_state') { try { updateStates() } catch { /* состояние не должно ронять событие */ } }
 }
 
@@ -251,10 +290,10 @@ function updateStates() {
   if (chat && isFocused() && !busy) unseen.delete(chat.id)
   const now = chatStates()
   for (const [id, st] of now) {
-    if ((lastStates.get(id) || 'idle') !== st) { for (const res of clients) send(res, 'chat_state', { id, state: st }) }
+    if ((lastStates.get(id) || 'idle') !== st) { for (const res of clients) send(res, 'chat_state', { id, state: st }); statusChanged() }
   }
   for (const [id, st] of lastStates) {
-    if (!now.has(id) && st !== 'idle') { for (const res of clients) send(res, 'chat_state', { id, state: 'idle' }) }
+    if (!now.has(id) && st !== 'idle') { for (const res of clients) send(res, 'chat_state', { id, state: 'idle' }); statusChanged() }
   }
   lastStates = now
 }
@@ -282,7 +321,7 @@ function computeNeedBlink() {
 function setBusy(value) {
   busy = value
   broadcast('busy', value)
-  if (!value) setTimeout(deliverPending, 0) // отчёты, пришедшие во время хода
+  if (!value) { setTimeout(deliverPending, 0); setTimeout(phoneDrain, 20) } // отчёты, пришедшие во время хода; очередь заданий с телефона
 }
 
 function clip(value) {
@@ -359,6 +398,12 @@ function workerHint() {
 
 async function execWorkerTool(name, args) {
   const a = args && typeof args === 'object' ? args : {}
+  const phoneTurn = curTurnMode === 'phone'
+  // ход с телефона видит и трогает только исполнителей, созданных в ходах с телефона
+  if (phoneTurn && ['worker_view', 'worker_message', 'worker_accept', 'worker_stop'].includes(name)) {
+    const pw = getWorker(String(a.id ?? ''), { messages: 0 })
+    if (!pw || pw.turnMode !== 'phone') return { error: 'no such worker' }
+  }
   if (name === 'worker_start') {
     const task = String(a.task ?? '').trim()
     if (!task) return { error: 'task is empty' }
@@ -371,9 +416,9 @@ async function execWorkerTool(name, args) {
         connections: conns.map((c) => ({ id: c.id, name: c.name, model: c.model, current: c.id === getConnection(chat?.connectionId)?.id }))
       }
     }
-    return briefWorker(createWorker({ title: a.title, task, cwd: a.cwd || process.cwd(), connectionId: pick.id || a.connectionId, parentChatId: chat?.id || '' }))
+    return briefWorker(createWorker({ title: a.title, task, cwd: phoneTurn ? PHONE_WORK : (a.cwd || process.cwd()), connectionId: pick.id || a.connectionId, parentChatId: chat?.id || '', turnMode: curTurnMode }))
   }
-  if (name === 'worker_list') return { workers: listWorkers().map(briefWorker) }
+  if (name === 'worker_list') return { workers: listWorkers().filter((w) => !phoneTurn || w.turnMode === 'phone').map(briefWorker) }
   const id = String(a.id ?? '')
   if (name === 'worker_view') {
     const w = getWorker(id, { messages: 6 })
@@ -534,10 +579,17 @@ export function checkWorkersTick() {
 
 // ---------- ход агента ----------
 let currentTurn = null
+let curTurnMode = '' // режим прав текущего хода ('phone' для хода с телефона); settings.mode не меняется
 export const STOP_GRACE_MS = 3000
 
-async function startTurn(message) {
+async function startTurn(message, turnOpts = {}) {
   const turn = { settled: false, detached: false }
+  // phone: ход с телефона и автоходы (отчёты, проверки) в чате телефона; обычный ввод владельца на ПК — локальный ход
+  const turnMode = (turnOpts.turnMode === 'phone' || (chat.origin === 'phone' && typeof message === 'string' && message.startsWith(REPORT_MARK))) ? 'phone' : ''
+  const turnCwd = turnMode === 'phone' ? PHONE_WORK : process.cwd()
+  if (turnMode === 'phone') { try { fs.mkdirSync(PHONE_WORK, { recursive: true }) } catch { /* ignore */ } }
+  const phoneChat = turnMode === 'phone' ? chat.id : null
+  curTurnMode = turnMode
   currentTurn = turn
   setBusy(true)
   abortController = new AbortController()
@@ -547,6 +599,9 @@ async function startTurn(message) {
   try {
     const result = await runAgentTurn(message, history, {
       signal,
+      turnMode,
+      ...(turnMode === 'phone' ? { cwd: PHONE_WORK } : {}),
+      origin: turnOpts.origin || 'local',
       conn: getConnection(chat.connectionId),
       onIteration: (i) => { if (turn.detached) return; flushDeltas(); broadcast('iteration', { iteration: i }) },
       onDelta: (d) => { if (!turn.detached && d.type !== 'tool_args') queueDelta(d) },
@@ -559,7 +614,7 @@ async function startTurn(message) {
         flushDeltas()
         broadcast('tool', {
           name, args, id,
-          auto: decide(name, args, settings.mode, process.cwd(), settings.allowCommands) === 'allow'
+          auto: decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow'
         })
       },
       onToolResult: (name, r, id, shot) => emit('tool_result', { name, id, result: clip(r), ...(shot ? { shot } : {}) }),
@@ -577,7 +632,7 @@ async function startTurn(message) {
         })
       },
       approve: async (name, args) => {
-        if (decide(name, args, settings.mode, process.cwd(), settings.allowCommands) === 'allow') return true
+        if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow') return true
         if (signal.aborted || turn.detached) return false
         const id = randomUUID()
         return new Promise((resolve) => {
@@ -590,11 +645,14 @@ async function startTurn(message) {
     flushDeltas()
     broadcast('reply', { text: result.text, reasoning: result.reasoning, iterations: result.iterations })
     logTurn('local-agent-' + chat.id, message, result.text)
+    if (phoneChat) phoneSend('reply', phoneChat, result.text)
+    if (phoneChat) phoneSend('notice', phoneChat, phoneNotice('done', settings.language))
   } catch (err) {
     if (turn.detached) return
     flushDeltas()
     turnFailed = true
     broadcast('error', { message: String(err?.message || err) })
+    if (phoneChat) phoneSend('notice', phoneChat, phoneNotice('error', settings.language, { msg: String(err?.message || err).slice(0, 300) }))
   } finally {
     turn.settled = true
     if (!turn.detached) {
@@ -605,6 +663,7 @@ async function startTurn(message) {
       resolveAllAnswers()
       abortController = null
       currentTurn = null
+      curTurnMode = ''
       setBusy(false)
     }
   }
@@ -625,6 +684,7 @@ function forceDetach(turn) {
   persist()
   abortController = null
   currentTurn = null
+  curTurnMode = ''
   broadcast('reply', { text: t('ui.stopForced'), reasoning: '', iterations: 0 })
   setBusy(false)
 }
@@ -637,6 +697,161 @@ function resolveAllApprovals(value) {
 function resolveAllAnswers() {
   for (const resolve of pendingAnswers.values()) resolve({ error: t('ui.stoppingTool') })
   pendingAnswers.clear()
+}
+
+// ---------- связь с телефоном ----------
+let chatListCache = { at: 0, list: [] }
+function cachedChats() {
+  if (Date.now() - chatListCache.at > 10000) chatListCache = { at: Date.now(), list: listChats().slice(0, 30) }
+  return chatListCache.list
+}
+
+function clipText(v, n) {
+  const s = typeof v === 'string' ? v : JSON.stringify(v ?? '')
+  return s.length > n ? s.slice(0, n) + '…' : s
+}
+
+function getStatus() {
+  const chats = cachedChats().map((c) => ({ id: c.id, title: c.title, state: chatStateOf(c.id) }))
+  if (chat && !chats.some((c) => c.id === chat.id)) chats.unshift({ id: chat.id, title: chat.title || '', state: chatStateOf(chat.id) })
+  const ws = listWorkers()
+  const workers = ws
+    .filter((w) => !['done', 'stopped'].includes(w.status))
+    .slice(0, 30)
+    .map((w) => ({ id: w.id, title: w.title, state: w.status, parentChatId: w.parentChatId || null }))
+  const attention = []
+  const live = new Set([...pendingAnswers.keys(), ...pendingApprovals.keys(), ...workerApprovals.keys()])
+  for (const id of attentionInfo.keys()) if (!live.has(id)) attentionInfo.delete(id)
+  for (const id of pendingAnswers.keys()) {
+    const i = attentionInfo.get(id) || {}
+    attention.push({ kind: 'ask', id, chatId: i.chatId || null, text: clipText(i.question ?? '', 1000), ...(Array.isArray(i.options) ? { options: i.options.map((o) => clipText(o, 200)).slice(0, 12) } : {}), phoneAllowed: true })
+  }
+  for (const id of [...pendingApprovals.keys(), ...workerApprovals.keys()]) {
+    const i = attentionInfo.get(id) || {}
+    const w = i.workerId ? ws.find((x) => x.id === i.workerId) : null
+    attention.push({ kind: 'approve', id, chatId: w ? (w.parentChatId || null) : (i.chatId || null), text: clipText(`${i.name || ''} ${typeof i.args === 'string' ? i.args : JSON.stringify(i.args ?? '')}`.trim(), 500), phoneAllowed: false })
+  }
+  for (const m of listMorning()) {
+    const w = ws.find((x) => x.id === m.workerId)
+    attention.push({ kind: 'morning', id: m.id, chatId: w ? (w.parentChatId || null) : null, text: clipText(`${m.tool || ''} ${typeof m.args === 'string' ? m.args : JSON.stringify(m.args ?? '')}`.trim(), 500), phoneAllowed: false })
+  }
+  return { mode: settings.mode, busy, phoneChatId: typeof settings.phoneChatId === 'string' ? settings.phoneChatId : null, chats, workers, attention }
+}
+
+function phoneAnswer(askId, value) {
+  const resolve = pendingAnswers.get(askId)
+  if (!resolve) return false
+  const answer = String(value ?? '').trim().slice(0, 2000)
+  if (!answer) return false
+  pendingAnswers.delete(askId)
+  resolve(answer)
+  broadcast('ask_answered', { id: askId, answer, from: 'phone' }) // окно убирает вопрос
+  statusChanged()
+  return true
+}
+
+// ---------- задания с телефона ----------
+const PHONE_QUEUE_TTL = 10 * 60 * 1000
+const PHONE_QUEUE_MAX = 50
+const PHONE_QUEUE_FILE = path.join(appDataDir, 'phone-queue.json')
+let phoneQueue = []
+let phoneStarting = false
+try {
+  const q = JSON.parse(fs.readFileSync(PHONE_QUEUE_FILE, 'utf8'))
+  if (Array.isArray(q)) phoneQueue = q.filter((x) => x && typeof x.text === 'string').slice(0, 50)
+} catch { /* очереди нет */ }
+
+function savePhoneQueue() {
+  try {
+    fs.mkdirSync(path.dirname(PHONE_QUEUE_FILE), { recursive: true })
+    fs.writeFileSync(PHONE_QUEUE_FILE, JSON.stringify(phoneQueue), 'utf8')
+  } catch { /* не критично */ }
+}
+
+function phoneSend(type, chatId, text) {
+  sendToPhone({ type, chatId: chatId ?? null, text }).catch((e) => log('phone: не удалось отправить: ' + (e?.message || e)))
+}
+
+function ensurePhoneChat() {
+  const id = typeof settings.phoneChatId === 'string' && settings.phoneChatId ? settings.phoneChatId : ''
+  if (id && chat && chat.id === id) return chat
+  if (id) {
+    try {
+      const c = loadChat(id)
+      if (!Array.isArray(c.history)) c.history = []
+      return c
+    } catch { /* файла нет: пересоздаём с тем же id */ }
+  }
+  const c = newChat(process.cwd())
+  if (id) c.id = id
+  c.title = '📱 Телефон'
+  c.origin = 'phone'
+  settings.phoneChatId = c.id
+  saveSettings()
+  return c
+}
+
+function phoneRun(msg) {
+  const target = msg.chatId === null ? newChat(process.cwd()) : ensurePhoneChat()
+  target.origin = 'phone'
+  try { fs.mkdirSync(PHONE_WORK, { recursive: true }) } catch { /* ignore */ }
+  if (!chat || chat.id !== target.id) switchTo(target) // как POST /api/chats/open
+  broadcast('chat_opened', { id: chat.id, origin: 'phone' })
+  resetReviews(chat.id)
+  busy = true // занять сразу, до первого await
+  phoneSend('notice', chat.id, phoneNotice('accepted', settings.language))
+  startTurn('📱 ' + msg.text, { turnMode: 'phone', origin: 'phone' })
+}
+
+function phoneDrain() {
+  if (SETUP_MODE || busy || phoneStarting || phoneQueue.length === 0) return
+  let msg = null
+  while (phoneQueue.length > 0 && !msg) {
+    const m = phoneQueue.shift()
+    if (Date.now() - Number(m.at || 0) <= PHONE_QUEUE_TTL) msg = m // старше 10 мин — отбрасываем
+  }
+  savePhoneQueue()
+  if (!msg) return
+  phoneStarting = true
+  try { phoneRun(msg) } catch (e) { log('phone: очередь: ' + (e?.message || e)) } finally { phoneStarting = false }
+  statusChanged()
+}
+
+async function phoneTask(msg) {
+  const lang = settings.language
+  const pc = typeof settings.phoneChatId === 'string' && settings.phoneChatId ? settings.phoneChatId : null
+  if (msg.chatId !== null && msg.chatId !== pc) {
+    phoneSend('notice', msg.chatId, phoneNotice('onlyPhoneChat', lang))
+    return
+  }
+  if (busy || phoneStarting || phoneQueue.length > 0) {
+    if (phoneQueue.length >= PHONE_QUEUE_MAX) { phoneSend('notice', msg.chatId, phoneNotice('error', lang, { msg: 'queue full' })); return }
+    phoneQueue.push({ chatId: msg.chatId, text: msg.text, msgId: msg.msgId, at: Date.now() })
+    savePhoneQueue()
+    phoneSend('notice', msg.chatId, phoneNotice('queued', lang, { n: phoneQueue.length }))
+    return
+  }
+  phoneStarting = true
+  try { phoneRun({ chatId: msg.chatId, text: msg.text }) } finally { phoneStarting = false }
+}
+
+function phoneApply() {
+  if (SETUP_MODE) return
+  if (settings.phoneLinkEnabled === true && settings.phoneRelayUrl) {
+    try { ensurePhoneChat() } catch { /* чат создастся при первом задании */ }
+    setTimeout(phoneDrain, 2000) // очередь, сохранённая до перезапуска
+    initPhoneLink({
+      relayUrl: settings.phoneRelayUrl,
+      getStatus,
+      onTask: (msg) => phoneTask(msg),
+      onAnswer: (msg) => { phoneAnswer(msg.askId, msg.value) },
+      log
+    })
+  } else stopPhoneLink()
+}
+
+function refreshSecrets() {
+  refreshSecretCache().catch(() => {})
 }
 
 // ---------- HTTP ----------
@@ -825,6 +1040,20 @@ async function handle(req, res) {
         res.end('local-agent')
         return
       }
+      case 'GET /api/pending': {
+        // ожидающие подтверждения и вопросы: окно показывает их заново после перезагрузки
+        const asks = []
+        const approvals = []
+        for (const id of pendingAnswers.keys()) {
+          const i = attentionInfo.get(id)
+          if (i) asks.push({ id, question: i.question, options: i.options, allowText: i.allowText })
+        }
+        for (const id of [...pendingApprovals.keys(), ...workerApprovals.keys()]) {
+          const i = attentionInfo.get(id)
+          if (i) approvals.push({ id, name: i.name, args: i.args, ...(i.workerId ? { workerId: i.workerId, workerTitle: i.workerTitle } : {}) })
+        }
+        return json(res, 200, { asks, approvals })
+      }
       case 'GET /api/status': {
         const conn = getConnection(chat.connectionId)
         const llmState = await llmHealth(conn)
@@ -879,7 +1108,7 @@ async function handle(req, res) {
           if (it.apiKey) await saveConnKey(it.conn.id, it.apiKey)
         }
         for (const id of oldIds) {
-          if (!used.has(id)) { try { deleteConnKey(id) } catch { /* ключа нет */ } }
+          if (!used.has(id)) { try { deleteConnKey(id); refreshSecrets() } catch { /* ключа нет */ } }
         }
         settings.connections = items.map((i) => i.conn)
         settings.activeConnection = active
@@ -888,6 +1117,7 @@ async function handle(req, res) {
         settings.model = act.model
         saveSettings()
         applyConnection(settings)
+        refreshSecrets()
         return json(res, 200, await connectionsPayload())
       }
       case 'POST /api/connections/test': {
@@ -915,6 +1145,7 @@ async function handle(req, res) {
         return json(res, 200, {
           baseUrl: config.baseUrl, model: config.model, sshKey: config.sshKey, sshUser: config.sshUser,
           sshHosts: config.sshHosts, winHosts: winHostsView(), hasKey: await hasApiKey(), version: APP_VERSION, profile: profile.name,
+          phoneRelayUrl: settings.phoneRelayUrl || '', phoneLinkEnabled: settings.phoneLinkEnabled === true, phoneRelayKeySet: await hasPhoneRelayKey(),
           settingsExisted, autostart: settings.autostart === true, language: config.language, langs: LANGS,
           systemPrompt: config.systemPrompt, toolRules: config.toolRules, behaviourExamples: config.behaviourExamples,
           // Значения по умолчанию — чтобы показать их в подсказках полей и вернуть кнопкой «Сбросить».
@@ -951,6 +1182,10 @@ async function handle(req, res) {
         if (next.baseUrl && !/^https?:\/\/[^\s]+$/i.test(next.baseUrl)) {
           return json(res, 400, { error: t('ui.badUrl') })
         }
+        if (next.phoneRelayUrl && !/^https?:\/\/[^\s]+$/i.test(next.phoneRelayUrl)) {
+          return json(res, 400, { error: t('ui.badUrl') })
+        }
+        if (body.phoneLinkEnabled !== undefined && typeof body.phoneLinkEnabled !== 'boolean') return json(res, 400, { error: t('ui.badField') + ' phoneLinkEnabled' })
         if (body.language !== undefined) {
           if (typeof body.language !== 'string' || !isLang(body.language.trim())) return json(res, 400, { error: t('ui.badLanguage') })
           next.language = body.language.trim()
@@ -988,7 +1223,7 @@ async function handle(req, res) {
           if (off.length) next.disabledSkills = off
           else delete next.disabledSkills
         }
-        if (typeof body.apiKey === 'string' && body.apiKey.trim()) await saveApiKey(body.apiKey)
+        if (typeof body.apiKey === 'string' && body.apiKey.trim()) { await saveApiKey(body.apiKey); refreshSecrets() }
         // Старые поля baseUrl/model относятся к активному подключению (иначе applyConnection их игнорирует).
         if (body.baseUrl !== undefined || body.model !== undefined) {
           ensureConnections()
@@ -1005,11 +1240,51 @@ async function handle(req, res) {
         }
         const autoChanged = typeof body.autostart === 'boolean' && body.autostart !== (settings.autostart === true)
         if (typeof body.autostart === 'boolean') settings.autostart = body.autostart
+        const phoneChanged = body.phoneRelayUrl !== undefined || typeof body.phoneLinkEnabled === 'boolean'
+        if (typeof body.phoneLinkEnabled === 'boolean') settings.phoneLinkEnabled = body.phoneLinkEnabled
         saveSettings()
+        if (phoneChanged) phoneApply()
         if (autoChanged) setAutostart(settings.autostart)
         applyConnection(settings)
         applyPrompt(settings)
-        return json(res, 200, { ok: true, baseUrl: config.baseUrl, model: config.model, sshKey: config.sshKey, sshUser: config.sshUser, sshHosts: config.sshHosts, winHosts: winHostsView(), hasKey: await hasApiKey(), language: config.language, systemPrompt: config.systemPrompt, toolRules: config.toolRules, behaviourExamples: config.behaviourExamples })
+        return json(res, 200, { ok: true, baseUrl: config.baseUrl, model: config.model, sshKey: config.sshKey, sshUser: config.sshUser, sshHosts: config.sshHosts, winHosts: winHostsView(), hasKey: await hasApiKey(), language: config.language, systemPrompt: config.systemPrompt, toolRules: config.toolRules, behaviourExamples: config.behaviourExamples, phoneRelayUrl: settings.phoneRelayUrl || '', phoneLinkEnabled: settings.phoneLinkEnabled === true, phoneRelayKeySet: await hasPhoneRelayKey() })
+      }
+      case 'GET /api/phone': {
+        if (settings.phoneLinkEnabled === true && settings.phoneRelayUrl && await hasPhoneRelayKey()) { try { await listDevices() } catch { /* релей недоступен: показываем прежний список */ } }
+        return json(res, 200, { ...phoneState(), enabled: settings.phoneLinkEnabled === true, relayUrl: settings.phoneRelayUrl || '', relayKeySet: await hasPhoneRelayKey() })
+      }
+      case 'POST /api/phone/relaykey': {
+        const body = await readBody(req)
+        if (typeof body.key !== 'string' || !body.key.trim()) return json(res, 400, { error: t('ui.badField') + ' key' })
+        try { await savePhoneRelayKey(body.key) } catch { return json(res, 500, { error: t('ui.winPassFail') }) }
+        refreshSecrets()
+        return json(res, 200, { ok: true, phoneRelayKeySet: true })
+      }
+      case 'POST /api/phone/pair': {
+        if (settings.phoneLinkEnabled !== true || !settings.phoneRelayUrl) return json(res, 400, { error: 'phone link is not enabled' })
+        try { const pl = await createPairLink(); return json(res, 200, { ...pl, svg: qrSvg(pl.url) }) } catch (e) { return json(res, 502, { error: String(e?.message || e) }) }
+      }
+      case 'POST /api/phone/revoke': {
+        const body = await readBody(req)
+        if (typeof body.id !== 'string' || !body.id) return json(res, 400, { error: t('ui.badField') + ' id' })
+        try { await revokeDevice(body.id); return json(res, 200, { ok: true, devices: await listDevices() }) } catch (e) { return json(res, 502, { error: String(e?.message || e) }) }
+      }
+      case 'POST /api/phone/rotate': {
+        if (settings.phoneLinkEnabled !== true || !settings.phoneRelayUrl) return json(res, 400, { error: 'phone link is not enabled' })
+        try { await rotateKey(); return json(res, 200, { ok: true }) } catch (e) { return json(res, 502, { error: String(e?.message || e) }) }
+      }
+      case 'GET /api/phone/secrets': {
+        return json(res, 200, { names: await listSecrets() })
+      }
+      case 'POST /api/phone/secrets': {
+        const body = await readBody(req)
+        try { await saveSecret(body.name, body.value) } catch (e) { return json(res, 400, { error: String(e?.message || e) }) }
+        return json(res, 200, { ok: true, names: await listSecrets() })
+      }
+      case 'POST /api/phone/secrets/delete': {
+        const body = await readBody(req)
+        try { await deleteSecret(body.name) } catch (e) { return json(res, 400, { error: String(e?.message || e) }) }
+        return json(res, 200, { ok: true, names: await listSecrets() })
       }
       case 'POST /api/winpass': {
         const body = await readBody(req)
@@ -1018,6 +1293,7 @@ async function handle(req, res) {
         if (typeof body.password !== 'string' || !body.password) return json(res, 400, { error: t('ui.badField') + ' password' })
         try {
           await saveWinPass(alias, body.password)
+          refreshSecrets()
         } catch {
           return json(res, 500, { error: t('ui.winPassFail') })
         }
@@ -1293,6 +1569,8 @@ if (SETUP_MODE) {
 } else server.listen(PORT, HOST, () => {
   log(`local-agent GUI: ${URL_BASE}`)
   loadWaitingReports()
+  refreshSecrets()
+  phoneApply()
   initWorkers({
     log,
     emit: (event, data) => broadcast(event, event === 'worker_update' ? workerWithFlag(data) : data),

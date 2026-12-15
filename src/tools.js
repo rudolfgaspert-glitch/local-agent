@@ -9,6 +9,21 @@ import { PS_PREFIX, createTracker, startJob, jobStatus, stopJob, listJobs } from
 import { useSkill } from './skills.js'
 import { memSearch, memLs, memRead, memWrite } from './memcenter.js'
 
+import { substituteSecrets, redactSecrets } from './secrets.js'
+import { phoneState, sendToPhone, addNote } from './phonelink.js'
+
+// Замена значений секретов во всех строках результата (строки, массивы, объекты).
+export function redactDeep(v) {
+  if (typeof v === 'string') return redactSecrets(v)
+  if (Array.isArray(v)) return v.map(redactDeep)
+  if (v && typeof v === 'object') {
+    const o = {}
+    for (const [k, x] of Object.entries(v)) o[k] = redactDeep(x)
+    return o
+  }
+  return v
+}
+
 function clip(value) {
   if (typeof value !== 'string') return value
   return value.length > config.maxOutputChars
@@ -858,10 +873,32 @@ const baseToolDefinitions = [
 ]
 
 // Список инструментов для модели: ssh только если в Настройках есть хосты; alias подставляются в описание.
+const PHONE_TOOLS = new Set(['phone_send', 'phone_note'])
+const phoneReady = () => { const st = phoneState(); return st.enabled && Boolean(st.relayUrl) }
+
+const phoneSendTool = async ({ text }) => {
+  if (!phoneReady()) return { error: 'phone link is disabled or not configured' }
+  const msg = String(text ?? '').trim().slice(0, 2000)
+  if (!msg) return { error: 'text is empty' }
+  await sendToPhone({ type: 'reply', chatId: null, text: msg })
+  return { ok: true }
+}
+
+const phoneNoteTool = async ({ text }) => {
+  if (!phoneReady()) return { error: 'phone link is disabled or not configured' }
+  await addNote(String(text ?? '').slice(0, 2000))
+  return { ok: true }
+}
+
+const phoneToolDefs = [
+  { type: 'function', function: { name: 'phone_send', description: 'Отправить короткое сообщение на телефон владельца. Пример: phone_send {text:"Готово: бэкап сделан"}.', parameters: { type: 'object', properties: { text: { type: 'string', description: 'Текст сообщения.' } }, required: ['text'] } } },
+  { type: 'function', function: { name: 'phone_note', description: 'Дописать общую заметку, видимую на телефоне (до 2000 символов). Пример: phone_note {text:"Купить SSD"}.', parameters: { type: 'object', properties: { text: { type: 'string', description: 'Текст заметки.' } }, required: ['text'] } } }
+]
+
 export function getToolDefinitions() {
   const hosts = config.sshHosts
   const winList = config.winHosts.map((h) => h.alias).join(', ')
-  return baseToolDefinitions
+  return [...baseToolDefinitions, ...(phoneReady() ? phoneToolDefs : [])]
     .filter((t) => t.function.name !== 'ssh' || hosts.length > 0)
     .filter((t) => t.function.name !== 'remote_ps' || config.winHosts.length > 0)
     .filter((t) => !screen.SCREEN_TOOLS.has(t.function.name) || screen.hasScreenHosts())
@@ -924,6 +961,8 @@ const implementations = {
   write_file: writeFile,
   list_dir: listDir,
   run_command: runCommand,
+  phone_send: phoneSendTool,
+  phone_note: phoneNoteTool,
   search_files: searchFiles,
   job_start: jobStart,
   job_status: jobStatusTool,
@@ -936,11 +975,18 @@ export async function executeTool(name, args, signal, ctx) {
   if (!impl) return { error: 'unknown tool' }
   const base = (ctx && ctx.cwd) || process.cwd()
   let result
+  let substituted = false
   try {
+    // {{secret:имя}} подставляется только здесь, прямо перед запуском; в историю уходит исходный текст
+    if ((name === 'run_command' || name === 'remote_ps') && typeof args?.command === 'string' && args.command.includes('{{secret:')) {
+      args = { ...args, command: await substituteSecrets(args.command) }
+      substituted = true
+    }
     result = await impl(args || {}, signal, ctx, base)
   } catch (err) {
     result = { error: String(err.message || err) }
   }
+  if (substituted) result = redactDeep(result)
   // результаты удалённых инструментов помечаются, чтобы модель не путала их с этим ПК
   if ((name === 'remote_ps' || screen.SCREEN_TOOLS.has(name)) && result && typeof result === 'object') {
     const entry = config.winHosts.find((h) => h.alias === String(args?.host ?? '').trim())

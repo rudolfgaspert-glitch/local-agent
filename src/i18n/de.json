@@ -412,5 +412,28 @@
     "secDelete": "Löschen",
     "secEmpty": "Name und Wert eingeben",
     "secSaved": "Geheimnis gespeichert"
+  },
+  "attention": {
+    "label": "Aufmerksamkeit",
+    "normal": "Normal",
+    "heightened": "Erhöht",
+    "continuous": "Dauerhaft",
+    "blockNotLocal": "Nicht verfügbar: der Chat nutzt kein lokales Modell",
+    "blockPhone": "Nicht verfügbar: dies ist ein Telefon-Chat",
+    "blockForbidden": "Nicht verfügbar: dieser Ordner ist für Prüfungen gesperrt",
+    "reviewLabel": "Prüfung des Vorarbeiters · Runde {n}",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "details": "Details",
+    "evidence": "Beleg",
+    "proposal": "Vorschlag",
+    "allow": "Erlauben",
+    "deny": "Ablehnen",
+    "folder": "Ordner",
+    "localModel": "Lokales Modell (kostenlos)",
+    "localHint": "sieht nach lokal aus",
+    "budgetMin": "Aufmerksamkeitsbudget, Min.",
+    "maxRounds": "Max. Prüfrunden",
+    "setFailed": "Aufmerksamkeitsstufe konnte nicht geändert werden"
   }
 }

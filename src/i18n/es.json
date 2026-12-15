@@ -412,5 +412,28 @@
     "secDelete": "Eliminar",
     "secEmpty": "Introduce un nombre y un valor",
     "secSaved": "Secreto guardado"
+  },
+  "attention": {
+    "label": "Atención",
+    "normal": "Normal",
+    "heightened": "Reforzada",
+    "continuous": "Continua",
+    "blockNotLocal": "No disponible: el chat no usa un modelo local",
+    "blockPhone": "No disponible: es un chat del teléfono",
+    "blockForbidden": "No disponible: esta carpeta está prohibida para revisiones",
+    "reviewLabel": "Revisión del capataz · ronda {n}",
+    "accept": "Aceptar",
+    "reject": "Rechazar",
+    "details": "Detalles",
+    "evidence": "Evidencia",
+    "proposal": "Propuesta",
+    "allow": "Permitir",
+    "deny": "Denegar",
+    "folder": "Carpeta",
+    "localModel": "Modelo local (sin coste)",
+    "localHint": "parece local",
+    "budgetMin": "Presupuesto de atención, min",
+    "maxRounds": "Máx. rondas de revisión",
+    "setFailed": "No se pudo cambiar el nivel de atención"
   }
 }

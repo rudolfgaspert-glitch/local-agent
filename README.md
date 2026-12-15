@@ -57,6 +57,18 @@ npm run build          # dist\<профиль>\local-agent.exe и LocalAgent-Set
 - Задачи попадают только в чат «📱 Телефон» или в новый чат. Если агент занят, запросы ставятся в очередь.
 - Нативного APK нет: приложение собирает сам Chrome при установке.
 
+## Внимание бригадира (с версии 1.2.1)
+
+Переключатель в шапке чата, для каждого чата отдельно: Обычно / Усиленное / Непрерывное.
+
+- Работает только для подключений, отмеченных флажком «Местная модель (без расходов)» в Настройки → Подключения.
+- Когда работа завершена, бригадир сам запускает круги проверки: результаты исполнителей, тесты, логи, код, безопасность, дизайн, документация.
+- Мелкие правки (ошибки в коде, отступы, опечатки; до 30 строк, только существующие файлы, не тесты, не конфиги, не ключи, не .ssh и не AppData) он вносит сам: копия в `.la-review-backup`, проверка через `node --check` и `node --test`.
+- Всё крупнее и все остальные действия уходят в «На утро» на решение владельца.
+- Непрерывный режим останавливается после 2 пустых кругов, 120 минут или 20 кругов (настраивается в Настройки → Агент).
+- Сообщение владельца, «Стоп» или задача с телефона прерывают работу.
+- Плановые проверки исполнителей больше не показываются в чате; готовые отчёты исполнителей выводятся одной свёрнутой строкой.
+
 ## English
 
 Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server (llama.cpp, Ollama, LM Studio, ...). It reads and edits files, runs PowerShell commands, searches code and can optionally use SSH.
@@ -76,6 +88,18 @@ A phone, tablet or Mac browser is only a viewer and remote control; everything r
 - Phone turns run in a restricted «phone» mode: reads and writes only in the phone-work folder, a short list of read-only commands; everything else needs approval on the PC. Dangerous commands cannot be approved from the phone.
 - Tasks go only to the «📱 Phone» chat or a new chat; requests are queued when the agent is busy.
 - No native APK: Chrome builds the app itself on «Install».
+
+## Foreman attention (since 1.2.1)
+
+A switch in the chat header, set per chat: Normal / Enhanced / Continuous.
+
+- Works only for connections marked «Local model (no cost)» in Settings → Connections.
+- After the work is done, the foreman runs review rounds by itself: workers' results, tests, logs, code, security, design, docs.
+- Small fixes (code bugs, indentation, typos; up to 30 lines, existing files only, not tests, configs, keys, `.ssh` or AppData) it makes itself, with a backup in `.la-review-backup`, and checks them with `node --check` / `node --test`.
+- Everything bigger and every other action goes to «Morning» for the owner's decision.
+- Continuous mode stops after 2 empty rounds, 120 min or 20 rounds (configurable in Settings → Agent).
+- An owner message, Stop or a phone task interrupts it.
+- Scheduled worker checks are no longer shown in the chat; finished worker reports are one collapsed line.
 
 ## Лицензия / License
 

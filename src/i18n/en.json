@@ -412,5 +412,28 @@
     "secDelete": "Delete",
     "secEmpty": "Enter a name and a value",
     "secSaved": "Secret saved"
+  },
+  "attention": {
+    "label": "Attention",
+    "normal": "Normal",
+    "heightened": "Heightened",
+    "continuous": "Continuous",
+    "blockNotLocal": "Unavailable: the chat does not use a local model",
+    "blockPhone": "Unavailable: this is a phone chat",
+    "blockForbidden": "Unavailable: this folder is forbidden for reviews",
+    "reviewLabel": "Foreman review · round {n}",
+    "accept": "Accept",
+    "reject": "Decline",
+    "details": "Details",
+    "evidence": "Evidence",
+    "proposal": "Proposal",
+    "allow": "Allow",
+    "deny": "Deny",
+    "folder": "Folder",
+    "localModel": "Local model (no cost)",
+    "localHint": "looks like a local one",
+    "budgetMin": "Attention budget, min",
+    "maxRounds": "Max review rounds",
+    "setFailed": "Could not change the attention level"
   }
 }

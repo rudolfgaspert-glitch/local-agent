@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { appDataDir } from './config.js'
 
@@ -149,6 +150,12 @@ function insideCwd(p, cwd) {
 // Явный белый список: всё, чего здесь нет, в ходе phone — ask (без отката к режиму safe).
 const PHONE_ALLOW_ALWAYS = new Set(['todo', 'ask_user', 'use_skill', 'mem_search', 'mem_ls', 'mem_read', 'phone_send', 'phone_note', 'ping', 'check_port'])
 
+// search_files уходит в PowerShell: метасимволы и кавычки в pattern/path — только с подтверждением.
+const SEARCH_BAD_CHARS = /[;|&$()<>`\r\n"'%{}@,\u2018\u2019\u201A\u201B\u201C\u201D]/
+function searchArgsUnsafe(args) {
+  return ['pattern', 'path'].some((k) => typeof args?.[k] === 'string' && SEARCH_BAD_CHARS.test(args[k]))
+}
+
 function decidePhone(name, args, mode, cwd, extra) {
   let raw = ''
   try { raw = JSON.stringify(args ?? {}) } catch { raw = '' }
@@ -157,6 +164,7 @@ function decidePhone(name, args, mode, cwd, extra) {
   if (PHONE_ALLOW_ALWAYS.has(name)) return 'allow'
   if (PHONE_FS.has(name)) {
     if (!cwd) return 'ask'
+    if (name === 'search_files' && searchArgsUnsafe(args)) return 'ask'
     for (const k of PHONE_PATH_KEYS) {
       const v = args?.[k]
       if (v === undefined || v === null || v === '') continue
@@ -176,9 +184,94 @@ function decidePhone(name, args, mode, cwd, extra) {
   return 'ask' // memory_add/remove, mem_write, job_*, screen_*, worker-подобное и всё прочее
 }
 
+// ---------- режим review (круг проверки бригадира): только allow | ask ----------
+export const REVIEW_MAX_EDIT_LINES = 30
+const REVIEW_BAD_CMD_CHARS = /[;|&$()<>`\r\n"'%{}@,]/
+const REVIEW_TEST_TARGET = /(^|[\\/])tests?[\\/]|[.\-_]test\.[cm]?js$|(^|[\\/])test(-[^\\/]*)?\.[cm]?js$/i
+const REVIEW_PATH_RE = /^[A-Za-z0-9_.\-/\\:]+$/
+
+// Белый список: только `node --check <файл>` и `node --test [путь]`.
+export function isReviewCommand(cmd, cwd = '') {
+  if (typeof cmd !== 'string') return false
+  const c = cmd.trim()
+  if (!c || REVIEW_BAD_CMD_CHARS.test(c) || c.includes('{{secret:')) return false
+  const w = c.split(/\s+/)
+  if (w[0] !== 'node') return false
+  let target
+  if (w[1] === '--check') {
+    if (w.length !== 3) return false
+    target = w[2]
+  } else if (w[1] === '--test') {
+    if (w.length === 2) return true
+    if (w.length !== 3) return false
+    target = w[2]
+  } else return false
+  if (target.startsWith('-') || !REVIEW_PATH_RE.test(target)) return false
+  if (cwd && !insideCwd(target, cwd)) return false
+  if (w[1] === '--test') {
+    // цель — папка (без расширения .js/.mjs/.cjs) либо файл тестов
+    const isFile = /\.[^\\/.]+$/.test(target)
+    if (isFile && !REVIEW_TEST_TARGET.test(target)) return false
+  }
+  return true
+}
+
+const REVIEW_BAD_NAMES = [/^package\.json$/i, /lock/i, /\.test\./i, /[.\-_]test\.[cm]?js$/i, /^test(-[^\\/]*)?\.[cm]?js$/i, /\.config\./i, /\.key$/i, /\.pem$/i, /^\.env/i, /^id_/i, /^authorized_keys/i, /^known_hosts/i]
+const REVIEW_BAD_DIRS = new Set(['test', 'tests', '__tests__', '.git', '.la-review-backup', 'node_modules'])
+
+function lineCount(s) {
+  return typeof s === 'string' && s !== '' ? s.split('\n').length : 0
+}
+
+// Можно ли в круге проверки править файл: { ok, reason }.
+export function reviewEditAllowed(p, cwd, oldText, newText, appData = appDataDir) {
+  const no = (reason) => ({ ok: false, reason })
+  if (typeof p !== 'string' || !p || !cwd) return no('path')
+  if (!insideCwd(p, cwd)) return no('outside cwd')
+  const target = path.resolve(cwd, p)
+  const within = (dir) => { const rel = path.relative(path.resolve(dir), target); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) }
+  if (appData && within(appData)) return no('app data')
+  // чувствительные места: любой сегмент пути с точки (.ssh, .claude, .git, .config), AppData, папка программы
+  const root = path.parse(target).root
+  if (target.slice(root.length).split(/[\\/]+/).some((x) => x.startsWith('.'))) return no('hidden folder')
+  for (const d of [process.env.APPDATA, process.env.LOCALAPPDATA]) if (d && within(d)) return no('app data')
+  const exec = process.execPath
+  if (exec && !/^node(\.exe)?$/i.test(path.basename(exec)) && within(path.dirname(exec))) return no('program folder')
+  const rel = path.relative(path.resolve(cwd), target)
+  const parts = rel.split(/[\\/]+/)
+  if (parts.slice(0, -1).some((s) => REVIEW_BAD_DIRS.has(s.toLowerCase()))) return no('forbidden directory')
+  if (REVIEW_BAD_NAMES.some((re) => re.test(parts[parts.length - 1]))) return no('forbidden file')
+  try { if (!fs.statSync(target).isFile()) return no('not a file') } catch { return no('file does not exist') }
+  if (typeof oldText !== 'string' || typeof newText !== 'string') return no('old_text/new_text')
+  if (lineCount(oldText) + lineCount(newText) > REVIEW_MAX_EDIT_LINES) return no('change over ' + REVIEW_MAX_EDIT_LINES + ' lines')
+  return { ok: true, reason: '' }
+}
+
+function decideReview(name, args, cwd) {
+  let raw = ''
+  try { raw = JSON.stringify(args ?? {}) } catch { raw = '' }
+  if (raw.includes('{{secret:')) return 'ask'
+  if (REVIEW_FREE.has(name)) return 'allow'
+  if (PHONE_FS.has(name)) {
+    if (!cwd) return 'ask'
+    if (name === 'search_files' && searchArgsUnsafe(args)) return 'ask'
+    for (const k of PHONE_PATH_KEYS) {
+      const v = args?.[k]
+      if (v === undefined || v === null || v === '') continue
+      if (!insideCwd(v, cwd)) return 'ask'
+    }
+    return 'allow'
+  }
+  if (name === 'edit_file') return reviewEditAllowed(args?.path, cwd, args?.old_text, args?.new_text).ok ? 'allow' : 'ask'
+  if (name === 'run_command') return isReviewCommand(args?.command, cwd) ? 'allow' : 'ask'
+  return 'ask'
+}
+const REVIEW_FREE = new Set(['todo', 'use_skill', 'mem_search', 'mem_ls', 'mem_read', 'review_propose', 'review_report'])
+
 export function decide(name, args, mode, cwd, extra = [], turnMode = '') {
   if (SCREEN_ACTIONS.has(name)) return 'ask'
   if (turnMode === 'phone') return decidePhone(name, args, mode, cwd, extra)
+  if (turnMode === 'review') return decideReview(name, args, cwd)
   if (mode === 'full') return 'allow'
   if (READ_ONLY.has(name)) return 'allow'
   if (mode === 'ask_all') return 'ask'

@@ -412,5 +412,28 @@
     "secDelete": "Excluir",
     "secEmpty": "Digite um nome e um valor",
     "secSaved": "Segredo salvo"
+  },
+  "attention": {
+    "label": "Atenção",
+    "normal": "Normal",
+    "heightened": "Reforçada",
+    "continuous": "Contínua",
+    "blockNotLocal": "Indisponível: o chat não usa um modelo local",
+    "blockPhone": "Indisponível: este é um chat do telefone",
+    "blockForbidden": "Indisponível: esta pasta é proibida para revisões",
+    "reviewLabel": "Revisão do capataz · rodada {n}",
+    "accept": "Aceitar",
+    "reject": "Recusar",
+    "details": "Detalhes",
+    "evidence": "Evidência",
+    "proposal": "Proposta",
+    "allow": "Permitir",
+    "deny": "Negar",
+    "folder": "Pasta",
+    "localModel": "Modelo local (sem custo)",
+    "localHint": "parece local",
+    "budgetMin": "Orçamento de atenção, min",
+    "maxRounds": "Máx. rodadas de revisão",
+    "setFailed": "Não foi possível alterar o nível de atenção"
   }
 }

@@ -16,12 +16,13 @@ import { findAppBrowser, openAppWindow } from './browser.js'
 import { runAgentTurn, defaultToolRules } from './agent.js'
 import { decide } from './policy.js'
 import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs } from './jobs.js'
-import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, hideFinishedWorkers, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection } from './workers.js'
+import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, hideFinishedWorkers, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
 import { newChat, saveChat, loadChat, listChats, trashChat } from './chats.js'
 import { logTurn } from './memcenter.js'
 import { saveSecret, deleteSecret, listSecrets, refreshSecretCache } from './secrets.js'
 import { qrSvg } from './qr.js'
 import { phoneNotice } from './phonelink.js'
+import { redactSecrets } from './secrets.js'
 import { initPhoneLink, stopPhoneLink, phoneState, createPairLink, listDevices, revokeDevice, rotateKey, sendToPhone, statusChanged, savePhoneRelayKey, hasPhoneRelayKey } from './phonelink.js'
 
 const HOST = '127.0.0.1'
@@ -205,6 +206,7 @@ function openInitialChat() {
 }
 
 function switchTo(next) {
+  endSeries('chat switched')
   chat = next
   history = chat.history
   if (chat.cwd && fs.existsSync(chat.cwd)) {
@@ -321,7 +323,7 @@ function computeNeedBlink() {
 function setBusy(value) {
   busy = value
   broadcast('busy', value)
-  if (!value) { setTimeout(deliverPending, 0); setTimeout(phoneDrain, 20) } // отчёты, пришедшие во время хода; очередь заданий с телефона
+  if (!value) { flushEnded(); flushNotes(); setTimeout(deliverPending, 0); setTimeout(phoneDrain, 20) } // отчёты, пришедшие во время хода; очередь заданий с телефона
 }
 
 function clip(value) {
@@ -465,6 +467,8 @@ function nightSettings() {
 
 // ---------- отчёты исполнителей наверх ----------
 // Отчёт хранится в chat.pendingReports (переживает перезапуск). Доставка: автоход в текущем чате, когда он свободен.
+export const CHECK_MARK = '[check] ' // плановая проверка исполнителя: UI её не рисует
+const isAutoMark = (m) => typeof m === 'string' && (m.startsWith(REPORT_MARK) || m.startsWith(CHECK_MARK))
 export const REPORT_MARK = '[report] ' // префикс сообщения в истории: UI рисует его как «Отчёт исполнителя»
 const waitingReports = new Set() // workerId с недоставленным отчётом (для панели «Задачи»)
 
@@ -520,7 +524,7 @@ function reportVars(r) {
 }
 
 function deliverPending() {
-  if (SETUP_MODE || busy || !chat) return
+  if (SETUP_MODE || busy || interrupting || !chat) return
   while (Array.isArray(chat.pendingReports) && chat.pendingReports.length > 0) {
     const r = chat.pendingReports.shift()
     if (chat.pendingReports.length === 0) reportChats.delete(chat.id)
@@ -568,11 +572,10 @@ export function checkWorkersTick() {
     }
     if (busy || !chat || chat.id !== chatId) return // за время проверки связи ход занят или чат сменён: повтор на следующем тике
     markChecked(w.id)
-    const view = JSON.stringify({ id: w.id, title: w.title, status: w.status, error: w.error || '', summary: w.summary || '', logTail: (w.logTail || []).slice(-30) })
+    const view = JSON.stringify({ id: w.id, title: w.title, status: w.status, error: w.error || '', summary: w.summary || '', logTail: (w.logTail || []).slice(-15).map((l) => String(l).slice(0, 300)) })
     const text = t('worker.checkTurn', { id: w.id, title: w.title, view })
-    broadcast('report', { text, workerId: w.id, title: w.title, status: w.status })
     busy = true // занять сразу, до первого await
-    startTurn(REPORT_MARK + text)
+    startTurn(CHECK_MARK + text)
   }).catch(() => {}).finally(() => { checkInFlight = false })
   return true
 }
@@ -585,10 +588,15 @@ export const STOP_GRACE_MS = 3000
 async function startTurn(message, turnOpts = {}) {
   const turn = { settled: false, detached: false }
   // phone: ход с телефона и автоходы (отчёты, проверки) в чате телефона; обычный ввод владельца на ПК — локальный ход
-  const turnMode = (turnOpts.turnMode === 'phone' || (chat.origin === 'phone' && typeof message === 'string' && message.startsWith(REPORT_MARK))) ? 'phone' : ''
+  const turnKindIn = turnOpts.turnMode === 'review' ? 'review' : ''
+  const turnMode = turnKindIn === 'review' ? 'review' : (turnOpts.turnMode === 'phone' || (chat.origin === 'phone' && isAutoMark(message))) ? 'phone' : ''
   const turnCwd = turnMode === 'phone' ? PHONE_WORK : process.cwd()
   if (turnMode === 'phone') { try { fs.mkdirSync(PHONE_WORK, { recursive: true }) } catch { /* ignore */ } }
   const phoneChat = turnMode === 'phone' ? chat.id : null
+  const turnKind = turnMode === 'review' ? 'review' : turnMode === 'phone' ? 'phone' : isAutoMark(message) ? 'report' : 'owner'
+  const isReviewTurn = turnMode === 'review'
+  const turnSeries = isReviewTurn ? series : null
+  const turnChatId = chat.id
   curTurnMode = turnMode
   currentTurn = turn
   setBusy(true)
@@ -602,12 +610,13 @@ async function startTurn(message, turnOpts = {}) {
       turnMode,
       ...(turnMode === 'phone' ? { cwd: PHONE_WORK } : {}),
       origin: turnOpts.origin || 'local',
+      ...(isReviewTurn && turnSeries ? { reviewBackup: turnSeries.backup } : {}),
       conn: getConnection(chat.connectionId),
       onIteration: (i) => { if (turn.detached) return; flushDeltas(); broadcast('iteration', { iteration: i }) },
       onDelta: (d) => { if (!turn.detached && d.type !== 'tool_args') queueDelta(d) },
-      systemExtra: workerHint(),
-      extraTools: WORKER_TOOLS,
-      extraExec: execWorkerTool,
+      systemExtra: isReviewTurn ? '' : workerHint(),
+      extraTools: isReviewTurn ? REVIEW_TOOLS : WORKER_TOOLS,
+      extraExec: isReviewTurn ? (n, a) => execReviewTool(n, a, turnChatId, turnSeries) : execWorkerTool,
       onWatchdog: () => log('watchdog: ход прерван, нет активности ' + (config.turnIdleMs / 1000) + ' с'),
       onTool: (name, args, id) => {
         if (turn.detached) return
@@ -624,6 +633,7 @@ async function startTurn(message, turnOpts = {}) {
         broadcast('todo', items)
       },
       askUser: (question, options, allowText) => {
+        if (isReviewTurn) return Promise.resolve(deferQuestion(question, options, turnChatId, turnSeries))
         if (signal.aborted || turn.detached) return Promise.resolve({ error: t('ui.stoppingTool') })
         const id = randomUUID()
         return new Promise((resolve) => {
@@ -632,6 +642,14 @@ async function startTurn(message, turnOpts = {}) {
         })
       },
       approve: async (name, args) => {
+        if (isReviewTurn) {
+          if (signal.aborted || turn.detached || series !== turnSeries) return false
+          if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, 'review') === 'allow') return true
+          if (name === 'ask_user') { deferQuestion(args?.question, args?.options, turnChatId, turnSeries); return 'deferred' }
+          const r = addDeferred({ chatId: turnChatId, cwd: turnCwd, tool: name, args })
+          if (r.added) turnSeries.deferred += 1
+          return 'deferred'
+        }
         if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow') return true
         if (signal.aborted || turn.detached) return false
         const id = randomUUID()
@@ -658,6 +676,7 @@ async function startTurn(message, turnOpts = {}) {
     if (!turn.detached) {
       if (turnFailed) unseen.set(chat.id, 'attention')
       else if (!isFocused()) unseen.set(chat.id, 'done')
+      try { afterTurn(turnKind, { failed: turnFailed, aborted: signal.aborted, series: turnSeries }) } catch (e) { log('проверка бригадира: ' + (e?.message || e)) }
       persist()
       pendingApprovals.clear()
       resolveAllAnswers()
@@ -681,6 +700,7 @@ function forceDetach(turn) {
   // отсоединённый ход продолжит писать в старый массив, который больше никем не используется
   history = chat.history = history.slice()
   history.push({ role: 'assistant', content: t('ui.stopForced') })
+  flushEnded()
   persist()
   abortController = null
   currentTurn = null
@@ -697,6 +717,231 @@ function resolveAllApprovals(value) {
 function resolveAllAnswers() {
   for (const resolve of pendingAnswers.values()) resolve({ error: t('ui.stoppingTool') })
   pendingAnswers.clear()
+}
+
+
+// ---------- проверка бригадира (рычажок «Внимание») ----------
+export { REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason }
+const REVIEW_DELAY_MS = 5000
+const REVIEW_TRANSIENT = new Set(['workers running', 'reports pending', 'approvals or questions pending', 'phone queue not empty'])
+const REVIEW_TOOLS = [
+  { type: 'function', function: { name: 'review_propose', description: 'Queue a finding that needs the owner\'s decision (goes to the morning list). Use for anything bigger than a small fix.', parameters: { type: 'object', properties: { title: { type: 'string' }, details: { type: 'string' }, evidence: { type: 'string', description: 'file:line, or a command and its output' } }, required: ['title', 'details', 'evidence'] } } },
+  { type: 'function', function: { name: 'review_report', description: 'Mandatory last call of a review round: counts of what this round found, fixed and proposed.', parameters: { type: 'object', properties: { new_findings: { type: 'integer' }, fixed: { type: 'integer' }, proposed: { type: 'integer' }, summary: { type: 'string' } }, required: ['new_findings', 'fixed', 'proposed', 'summary'] } } }
+]
+let series = null // серия проверки текущего чата (в памяти)
+let reviewTimer = null
+let interrupting = false
+let endedPending = null // серия, закончившаяся во время хода: итог пишется после хода
+let pendingNotes = [] // строки в историю текущего чата, пришедшие во время хода
+const attentionCache = new Map() // chatId -> уровень для закрытых чатов
+
+const tr = (ru, en) => (config.language === 'ru' ? ru : en)
+function attentionBudgetMin() {
+  const v = Number(settings.attentionBudgetMin)
+  return Number.isFinite(v) && v >= 1 ? v : 120
+}
+function attentionMaxRounds() {
+  const v = Number(settings.attentionMaxRounds)
+  return Number.isFinite(v) && v >= 1 ? v : 20
+}
+function chatLevel(c = chat) {
+  return c && (c.attention === 'heightened' || c.attention === 'continuous') ? c.attention : 'normal'
+}
+function attentionOf(id) {
+  if (chat && chat.id === id) return chatLevel()
+  if (!attentionCache.has(id)) {
+    let lvl = 'normal'
+    try { lvl = chatLevel(loadChat(id)) } catch { /* битый чат */ }
+    attentionCache.set(id, lvl)
+  }
+  return attentionCache.get(id)
+}
+function isReviewRound() { return busy && curTurnMode === 'review' }
+function reviewPayload() {
+  return { active: Boolean(series), running: isReviewRound(), round: series ? series.rounds : 0, chatId: chat ? chat.id : null }
+}
+// '' | not_local | phone_chat — почему у чата нельзя включить уровень выше «Обычно»
+function attentionBlock(c, cwd) {
+  if (!c) return 'not_local'
+  if (getConnection(c.connectionId)?.local !== true) return 'not_local'
+  if (c.origin === 'phone') return 'phone_chat'
+  return ''
+}
+function attentionBlockText(code) {
+  if (code === 'not_local') return tr('Подключение чата не отмечено как местное', 'The chat connection is not marked as local')
+  if (code === 'phone_chat') return tr('В чате телефона проверка недоступна', 'Review is not available in the phone chat')
+  return ''
+}
+function reviewInput(kind, extra = {}) {
+  return {
+    series, turnKind: kind, level: chatLevel(), conn: getConnection(chat.connectionId), chatOrigin: chat.origin, cwd: process.cwd(),
+    runningWorkers: listWorkers().filter((w) => w.parentChatId === chat.id && ['running', 'waiting'].includes(w.status)).length,
+    pendingReports: Array.isArray(chat.pendingReports) ? chat.pendingReports.length : 0,
+    pendingApprovals: pendingApprovals.size, pendingAnswers: pendingAnswers.size,
+    phoneQueue: phoneQueue.length + (phoneStarting ? 1 : 0),
+    budgetMin: attentionBudgetMin(), maxRounds: attentionMaxRounds(), now: Date.now(), failed: false, aborted: false, ...extra
+  }
+}
+function syncReview() {
+  if (!series || !chat) return
+  chat.review = { startedAt: new Date(series.startedAt).toISOString(), rounds: series.rounds, idleRounds: series.idleRounds, fixed: series.fixed, proposed: series.proposed, errors: series.errors || 0 }
+  broadcast('review_state', reviewPayload())
+}
+function beginSeries() {
+  endSeries('new owner message')
+  if (!chat || chatLevel() === 'normal' || attentionBlock(chat, process.cwd())) return
+  series = newSeries(chat.id, process.cwd())
+  broadcast('review_state', reviewPayload())
+}
+const REASON_RU = {
+  'one round done': 'круг выполнен (усиленный режим)', 'two rounds in a row without findings': '2 круга подряд без находок',
+  'time budget exhausted': 'исчерпан бюджет времени', 'round limit reached': 'достигнут лимит кругов', 'two rounds in a row failed': '2 круга подряд с ошибкой',
+  stopped: 'остановлено владельцем', 'interrupted': 'круг прерван сообщением владельца', 'new owner message': 'новое сообщение владельца',
+  'phone task': 'задание с телефона', 'level changed': 'уровень изменён', 'chat switched': 'переход в другой чат',
+  'turn failed': 'ошибка хода', 'turn stopped': 'ход остановлен', 'connection is not local': 'подключение не отмечено как местное',
+  'phone chat': 'чат телефона'
+}
+function postSummary(s, reason) {
+  const why = tr(REASON_RU[reason] || reason, reason)
+  const text = tr(
+    `Проверка завершена: кругов ${s.rounds}, исправлено ${s.fixed}, предложено ${s.proposed} (в «На утро»)${s.deferred ? `, отложено вызовов: ${s.deferred}` : ''}, причина: ${why}`,
+    `Review finished: rounds ${s.rounds}, fixed ${s.fixed}, proposed ${s.proposed} (in "Morning")${s.deferred ? `, deferred calls: ${s.deferred}` : ''}, reason: ${why}`)
+  chatNote(s.chatId, text, true)
+  broadcast('review_summary', { chatId: s.chatId, text })
+  if (settings.phoneLinkEnabled === true && typeof settings.phoneChatId === 'string' && settings.phoneChatId) phoneSend('notice', settings.phoneChatId, redactSecrets(text).slice(0, 500))
+}
+function flushEnded() {
+  if (!endedPending) return
+  const e = endedPending
+  endedPending = null
+  postSummary(e.s, e.reason)
+}
+// Конец серии: таймер отменяется, идущий круг прерывается, итог (если были круги) пишется в чат.
+function endSeries(reason) {
+  if (reviewTimer) { clearTimeout(reviewTimer); reviewTimer = null }
+  const s = series
+  if (!s) return
+  series = null
+  if (isReviewRound()) {
+    if (abortController) abortController.abort()
+    resolveAllApprovals(false)
+    resolveAllAnswers()
+  }
+  if (s.rounds > 0) {
+    if (busy) endedPending = { s, reason } // итог — после того, как ход допишет историю
+    else postSummary(s, reason)
+  }
+  try { broadcast('review_state', reviewPayload()) } catch { /* ignore */ }
+}
+async function interruptRound() {
+  interrupting = true
+  try {
+    const turn = currentTurn
+    endSeries('interrupted')
+    const t0 = Date.now()
+    while (busy && Date.now() - t0 < STOP_GRACE_MS) await new Promise((r) => setTimeout(r, 25))
+    if (busy && turn && currentTurn === turn) forceDetach(turn)
+  } finally { interrupting = false }
+}
+function scheduleReview() {
+  if (reviewTimer) clearTimeout(reviewTimer)
+  const id = chat.id
+  reviewTimer = setTimeout(() => { reviewTimer = null; try { reviewTick(id) } catch (e) { log('проверка бригадира: ' + (e?.message || e)) } }, REVIEW_DELAY_MS)
+  reviewTimer.unref?.()
+}
+export function reviewTick(chatId) {
+  if (SETUP_MODE || !series || !chat || chat.id !== chatId || series.chatId !== chatId) return false
+  if (busy || interrupting) return false // другой ход: его конец запланирует проверку заново
+  const reason = reviewBlockReason(reviewInput('check'))
+  if (reason) { if (!REVIEW_TRANSIENT.has(reason)) endSeries(reason); return false }
+  busy = true // занять сразу, до первого await
+  series.rounds += 1
+  series.cur = { report: null, added: 0 }
+  const prompt = buildReviewPrompt({
+    round: series.rounds, continuous: chatLevel() === 'continuous', series,
+    rejected: Array.isArray(chat.reviewRejected) ? chat.reviewRejected : [],
+    proposedTitles: [...new Set([...series.proposedTitles, ...listMorning().filter((m) => m.chatId === chat.id && m.kind === 'proposal').map((m) => m.title)])]
+  })
+  syncReview()
+  broadcast('review_round', { chatId: chat.id, round: series.rounds })
+  startTurn(REVIEW_MARK + prompt, { turnMode: 'review' })
+  return true
+}
+// Конец любого хода: учёт круга и планирование следующего (в finally startTurn, только если ход не отсоединён).
+function afterTurn(kind, { failed, aborted, series: roundSeries }) {
+  flushEnded()
+  if (!series || series.chatId !== chat.id) return
+  if (kind === 'review') {
+    if (roundSeries !== series) return
+    if (failed) series.errors = (series.errors || 0) + 1
+    applyRoundResult(series, { report: series.cur?.report || null, failed, added: series.cur?.added || 0 })
+    syncReview()
+  }
+  const reason = reviewBlockReason(reviewInput(kind, { failed, aborted }))
+  if (reason === '') { scheduleReview(); return }
+  if (!REVIEW_TRANSIENT.has(reason) && reason !== 'phone turn') endSeries(reason)
+}
+function intOf(v) {
+  const n = Math.floor(Number(v))
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 1000) : 0
+}
+async function execReviewTool(name, args, turnChatId, turnSeries) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (!series || series !== turnSeries) return { error: 'review is over' }
+  if (name === 'review_propose') {
+    const rejected = Array.isArray(chat.reviewRejected) ? chat.reviewRejected : []
+    const r = addProposal({ chatId: turnChatId, title: a.title, details: a.details, evidence: a.evidence }, rejected, series.proposedTitles)
+    if (!r.added) return { ok: true, skipped: r.reason }
+    series.proposed += 1
+    series.proposedTitles.push(r.item.title)
+    if (series.cur) series.cur.added += 1
+    syncReview()
+    return { ok: true, queued: 'morning' }
+  }
+  if (name === 'review_report') {
+    const fixedList = Array.isArray(a.fixed) ? a.fixed.map((x) => String(x).slice(0, 200)).slice(0, 50) : []
+    if (series.cur) series.cur.report = { new_findings: intOf(a.new_findings), fixed: Array.isArray(a.fixed) ? fixedList.length : intOf(a.fixed), proposed: intOf(a.proposed), fixedList, summary: String(a.summary ?? '').slice(0, 1000) }
+    return { ok: true }
+  }
+  return { error: 'unknown tool' }
+}
+// Вопрос модели в круге проверки: владельцу — предложение «На утро», модели — ответ «отложено».
+function deferQuestion(question, options, turnChatId, turnSeries) {
+  const q = String(question ?? '').trim()
+  if (series && series === turnSeries && q) {
+    const r = addProposal({ chatId: turnChatId, title: q.slice(0, 120), details: q + (Array.isArray(options) && options.length ? '\n' + options.join('\n') : ''), evidence: '' }, chat.reviewRejected || [], series.proposedTitles)
+    if (r.added) { series.proposed += 1; series.proposedTitles.push(r.item.title); if (series.cur) series.cur.added += 1 }
+  }
+  return 'deferred until morning: the owner will decide. Continue without an answer.'
+}
+// Строка в историю чата (текущий — сразу или после хода; закрытый — через loadChat/saveChat).
+function chatNote(chatId, text, program = false) {
+  if (chat && chat.id === chatId) {
+    if (busy && !program) { pendingNotes.push(text); return }
+    history.push({ role: 'assistant', content: text })
+    persist()
+    return
+  }
+  try {
+    const c = loadChat(chatId)
+    if (!Array.isArray(c.history)) c.history = []
+    c.history.push({ role: 'assistant', content: text })
+    saveChat(c)
+  } catch (e) { log('строка в чат ' + chatId + ': ' + (e?.message || e)) }
+  broadcast('chat_note', { chatId, text })
+}
+function flushNotes() {
+  if (!pendingNotes.length || !chat) return
+  const notes = pendingNotes
+  pendingNotes = []
+  for (const text of notes) history.push({ role: 'assistant', content: text })
+  persist()
+  for (const text of notes) broadcast('chat_note', { chatId: chat.id, text })
+}
+function chatReject(chatId, title) {
+  const upd = (c) => { c.reviewRejected = [...(Array.isArray(c.reviewRejected) ? c.reviewRejected : []), String(title)].filter((x, i, a) => a.findIndex((y) => normTitle(y) === normTitle(x)) === i).slice(-200) }
+  if (chat && chat.id === chatId) { upd(chat); persist(); return }
+  try { const c = loadChat(chatId); upd(c); saveChat(c) } catch (e) { log('отклонённое предложение: чат ' + chatId + ' недоступен') }
 }
 
 // ---------- связь с телефоном ----------
@@ -733,7 +978,8 @@ function getStatus() {
   }
   for (const m of listMorning()) {
     const w = ws.find((x) => x.id === m.workerId)
-    attention.push({ kind: 'morning', id: m.id, chatId: w ? (w.parentChatId || null) : null, text: clipText(`${m.tool || ''} ${typeof m.args === 'string' ? m.args : JSON.stringify(m.args ?? '')}`.trim(), 500), phoneAllowed: false })
+    const mtext = m.kind === 'proposal' ? String(m.title || '') : `${m.tool || ''} ${typeof m.args === 'string' ? m.args : JSON.stringify(m.args ?? '')}`.trim()
+    attention.push({ kind: 'morning', id: m.id, chatId: m.chatId || (w ? (w.parentChatId || null) : null), text: clipText(mtext, 500), phoneAllowed: false })
   }
   return { mode: settings.mode, busy, phoneChatId: typeof settings.phoneChatId === 'string' ? settings.phoneChatId : null, chats, workers, attention }
 }
@@ -792,6 +1038,7 @@ function ensurePhoneChat() {
 }
 
 function phoneRun(msg) {
+  endSeries('phone task')
   const target = msg.chatId === null ? newChat(process.cwd()) : ensurePhoneChat()
   target.origin = 'phone'
   try { fs.mkdirSync(PHONE_WORK, { recursive: true }) } catch { /* ignore */ }
@@ -804,7 +1051,7 @@ function phoneRun(msg) {
 }
 
 function phoneDrain() {
-  if (SETUP_MODE || busy || phoneStarting || phoneQueue.length === 0) return
+  if (SETUP_MODE || busy || interrupting || phoneStarting || phoneQueue.length === 0) return
   let msg = null
   while (phoneQueue.length > 0 && !msg) {
     const m = phoneQueue.shift()
@@ -824,6 +1071,7 @@ async function phoneTask(msg) {
     phoneSend('notice', msg.chatId, phoneNotice('onlyPhoneChat', lang))
     return
   }
+  if (busy && isReviewRound()) await interruptRound() // задание с телефона останавливает круг проверки
   if (busy || phoneStarting || phoneQueue.length > 0) {
     if (phoneQueue.length >= PHONE_QUEUE_MAX) { phoneSend('notice', msg.chatId, phoneNotice('error', lang, { msg: 'queue full' })); return }
     phoneQueue.push({ chatId: msg.chatId, text: msg.text, msgId: msg.msgId, at: Date.now() })
@@ -1096,7 +1344,8 @@ async function handle(req, res) {
               model,
               contextTokens: Number.isFinite(ctx) && ctx > 0 ? ctx : (prev ? prev.contextTokens : 32768),
               dailyLimit: limGiven && Number.isFinite(lim) && lim >= 0 ? lim : (prev ? prev.dailyLimit : (baseUrl.startsWith('https://') ? 200 : 0)),
-              vision: typeof r.vision === 'boolean' ? r.vision : (prev && typeof prev.vision === 'boolean' ? prev.vision : connVision({ model }))
+              vision: typeof r.vision === 'boolean' ? r.vision : (prev && typeof prev.vision === 'boolean' ? prev.vision : connVision({ model })),
+              local: typeof r.local === 'boolean' ? r.local : (prev ? prev.local === true : false)
             },
             apiKey: typeof r.apiKey === 'string' ? r.apiKey.trim() : ''
           })
@@ -1132,8 +1381,27 @@ async function handle(req, res) {
         const id = String(body.connectionId ?? '').trim()
         if (id && !config.connections.some((c) => c.id === id)) return json(res, 400, { error: t('ui.badConnection') })
         chat.connectionId = id
+        if (chatLevel() !== 'normal' && getConnection(id)?.local !== true) { chat.attention = 'normal'; endSeries('level changed'); broadcast('chat_attention', { id: chat.id, level: 'normal' }) }
         persist()
-        return json(res, 200, { ok: true, connectionId: id })
+        return json(res, 200, { ok: true, connectionId: id, attention: chat.attention || 'normal' })
+      }
+      case 'POST /api/chats/attention': {
+        const body = await readBody(req)
+        const level = String(body.level ?? '')
+        if (!['normal', 'heightened', 'continuous'].includes(level)) return json(res, 400, { code: 'bad_level', error: t('ui.badField') + ' level' })
+        const id = String(body.id ?? '')
+        const cur = Boolean(chat && chat.id === id)
+        let target = chat
+        if (!cur) { try { target = loadChat(id) } catch { return json(res, 404, { error: t('ui.chatNotFound') }) } }
+        if (level !== 'normal') {
+          const block = attentionBlock(target, cur ? process.cwd() : target.cwd)
+          if (block) return json(res, 400, { code: block, error: attentionBlockText(block) })
+        }
+        target.attention = level
+        attentionCache.set(target.id, level)
+        if (cur) { if (level === 'normal') endSeries('level changed'); persist() } else { try { saveChat(target) } catch { /* ignore */ } }
+        broadcast('chat_attention', { id: target.id, level })
+        return json(res, 200, { ok: true, id: target.id, level })
       }
       case 'GET /api/skills': {
         // ?dirs=<строки> — предпросмотр для ещё не сохранённого списка папок (окно Настроек)
@@ -1154,6 +1422,7 @@ async function handle(req, res) {
           builtInExamples: t('prompt.defaultExamples'),
           workerConnectionId: typeof settings.workerConnectionId === 'string' ? settings.workerConnectionId : '',
           workerCheckMin: workerCheckMin(),
+          attentionBudgetMin: attentionBudgetMin(), attentionMaxRounds: attentionMaxRounds(),
           skillDirs: config.skillDirs.join('\n'), disabledSkills: config.disabledSkills, skills: scanSkills()
         })
       }
@@ -1211,6 +1480,16 @@ async function handle(req, res) {
           if (!Number.isFinite(n) || n < 0 || n > 1440) return json(res, 400, { error: t('ui.badField') + ' workerCheckMin' })
           next.workerCheckMin = Math.round(n)
         }
+        if (body.attentionBudgetMin !== undefined) {
+          const n = Number(body.attentionBudgetMin)
+          if (!Number.isFinite(n) || n < 1 || n > 1440) return json(res, 400, { error: t('ui.badField') + ' attentionBudgetMin' })
+          next.attentionBudgetMin = Math.round(n)
+        }
+        if (body.attentionMaxRounds !== undefined) {
+          const n = Number(body.attentionMaxRounds)
+          if (!Number.isFinite(n) || n < 1 || n > 200) return json(res, 400, { error: t('ui.badField') + ' attentionMaxRounds' })
+          next.attentionMaxRounds = Math.round(n)
+        }
         if (body.skillDirs !== undefined) {
           if (typeof body.skillDirs !== 'string') return json(res, 400, { error: t('ui.badField') + ' skillDirs' })
           const dirs = normalizeSkillDirs(body.skillDirs)
@@ -1234,7 +1513,7 @@ async function handle(req, res) {
           }
         }
         // 'language' — тоже сохраняемое поле settings.json, иначе выбор языка теряется.
-        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin']) {
+        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin', 'attentionBudgetMin', 'attentionMaxRounds']) {
           if (next[k] === undefined) delete settings[k]
           else settings[k] = next[k]
         }
@@ -1352,9 +1631,11 @@ async function handle(req, res) {
           images = body.images
         }
         if (!message && images.length === 0) return json(res, 400, { error: t('ui.emptyMessage') })
+        if (busy && isReviewRound()) await interruptRound() // сообщение владельца останавливает круг проверки
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         if (images.length > 0 && !connVision(getConnection(chat.connectionId))) return json(res, 400, { error: t('ui.noVision') })
         resetReviews(chat.id)
+        beginSeries() // до занятия busy: итог прошлой серии встаёт в историю раньше сообщения владельца
         busy = true // занять сразу, до первого await
         startTurn(images.length > 0
           ? [{ type: 'text', text: message }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))]
@@ -1415,6 +1696,7 @@ async function handle(req, res) {
       }
       case 'POST /api/stop': {
         const turn = currentTurn
+        endSeries('stopped')
         if (abortController) abortController.abort()
         resolveAllApprovals(false)
         resolveAllAnswers()
@@ -1426,7 +1708,7 @@ async function handle(req, res) {
       }
       case 'GET /api/chats': {
         updateStates()
-        return json(res, 200, { chats: listChats().map((c) => ({ ...c, state: chatStateOf(c.id) })), currentId: chat.id })
+        return json(res, 200, { chats: listChats().map((c) => ({ ...c, state: chatStateOf(c.id), attention: attentionOf(c.id) })), currentId: chat.id })
       }
       case 'POST /api/focus': {
         const body = await readBody(req)
@@ -1436,10 +1718,11 @@ async function handle(req, res) {
         return json(res, 200, { ok: true })
       }
       case 'GET /api/chats/current': {
-        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [] })
+        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
       }
       case 'POST /api/clear':
       case 'POST /api/chats/new': {
+        if (busy && isReviewRound()) await interruptRound()
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         switchTo(newChat(process.cwd()))
         return json(res, 200, { id: chat.id, cwd: process.cwd() })
@@ -1452,6 +1735,7 @@ async function handle(req, res) {
       }
       case 'POST /api/chats/open': {
         const body = await readBody(req)
+        if (busy && isReviewRound()) await interruptRound()
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         let loaded
         try {
@@ -1578,6 +1862,8 @@ if (SETUP_MODE) {
       if (!w.parentChatId) return
       enqueueReport(w.parentChatId, { workerId: w.id, title: w.title, status: w.status, summary: String(w.summary || w.error || ''), at: new Date().toISOString(), auto: w.autoReview !== false, reviews: w.reviews, maxReviews: w.maxAutoReviews })
     },
+    chatNote: (chatId, text) => chatNote(chatId, text),
+    chatReject: (chatId, title) => chatReject(chatId, title),
     getPolicy: () => ({ mode: settings.mode, allowCommands: settings.allowCommands, nightMode: nightSettings() }),
     requestApproval: workerRequestApproval
   })

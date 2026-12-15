@@ -63,7 +63,6 @@
   .mi .mw { font: 11.5px Consolas, "Cascadia Mono", monospace; word-break: break-all; max-height: 60px; overflow: hidden; }
   .mi .row { display: flex; gap: 6px; margin-top: 4px; }
   .mi button { padding: 0 8px; font-size: 11px; }
-  #newWorkerBtn { width: 100%; }
   .modalBack { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 60; align-items: center; justify-content: center; }
   .modalBack.open { display: flex; }
   .modalBox { width: 720px; max-width: 94vw; max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
@@ -90,6 +89,23 @@
   .msg.agent { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
   .msg.err { align-self: flex-start; background: #3a1f1f; border: 1px solid #6b2b2b; color: #ffb4b0; }
   .msg.report { align-self: flex-start; background: #2a2f1f; border: 1px solid #5b6b2b; }
+  .seg { display: inline-flex; background: #101216; border: 1px solid var(--line); border-radius: 16px; padding: 2px; gap: 2px; }
+  .segb { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 1px solid transparent; border-radius: 14px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12.5px; }
+  .segb:hover:not(:disabled) { color: var(--text); }
+  .segb[aria-pressed="true"] { background: #2c2552; border-color: #7a63d8; color: #ece8ff; }
+  .segb:disabled { opacity: .4; cursor: not-allowed; }
+  .segb:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  .sd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+  .sd-n { background: #8a919e; } .sd-h { background: #e8b13a; } .sd-c { background: #ef5350; }
+  @media (max-width: 900px) { .segb .sl { display: none; } .segb { padding: 5px 8px; } }
+  .msg.review { align-self: flex-start; background: #1f2a2f; border: 1px solid #2b5b6b; padding: 4px 10px; font-size: 12.5px; }
+  .msg.review summary { cursor: pointer; color: var(--dim); }
+  .msg.review pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 11.5px; max-height: 240px; overflow: auto; }
+  .chatItem .att { margin-left: 4px; font-size: 12px; }
+  .mi .mt { font-weight: 600; }
+  .mi .mev { font: 11.5px Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow: auto; margin-top: 3px; }
+  .mi details { margin-top: 3px; }
+  .connLocalHint { color: var(--dim); font-size: 11.5px; }
   .msg.report .rl { color: var(--dim); font-size: 11.5px; margin-bottom: 2px; }
   .msg.info { align-self: center; color: var(--dim); background: none; }
   pre.code { position: relative; margin: 6px 0; padding: 10px 12px; background: #0e1013; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; }
@@ -184,6 +200,13 @@
       <option value="full" data-i18n="ui.modeFull">Полный доступ</option>
     </select>
   </label>
+  <span class="sw"><span data-i18n="attention.label">Внимание</span>
+    <span id="attLevel" class="seg" role="group" data-i18n-title="attention.label">
+      <button type="button" class="segb" data-level="normal" aria-pressed="true"><i class="sd sd-n"></i><span class="sl" data-i18n="attention.normal">Обычно</span></button>
+      <button type="button" class="segb" data-level="heightened" aria-pressed="false"><i class="sd sd-h"></i><span class="sl" data-i18n="attention.heightened">Усиленное</span></button>
+      <button type="button" class="segb" data-level="continuous" aria-pressed="false"><i class="sd sd-c"></i><span class="sl" data-i18n="attention.continuous">Непрерывное</span></button>
+    </span>
+  </span>
   <button id="setBtn" data-i18n="ui.settings">⚙ Настройки</button>
 </header>
 
@@ -267,6 +290,8 @@
     <div class="fld"><span data-i18n="ui.systemPrompt">Системный промпт</span><textarea id="setPrompt" rows="8" spellcheck="false" data-i18n-ph="ui.systemPromptPlaceholder"></textarea></div>
     <div class="fld"><span data-i18n="ui.toolRules">Правила выбора инструментов</span><textarea id="setRules" rows="4" spellcheck="false" data-i18n-ph="ui.toolRulesPlaceholder"></textarea></div>
     <div class="fld"><span data-i18n="ui.behaviourExamples">Образцы поведения</span><textarea id="setExamples" rows="6" spellcheck="false" data-i18n-ph="ui.behaviourExamplesPlaceholder"></textarea></div>
+    <div class="fld"><label data-i18n="attention.budgetMin">Бюджет внимания, мин</label><input type="number" id="setAttBudget" min="1" max="1440" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="attention.maxRounds">Макс. кругов проверки</label><input type="number" id="setAttRounds" min="1" max="200" step="1" style="width:100px"></div>
     <div class="hint" style="color:var(--dim);display:block" data-i18n="ui.promptHint">Пустое поле = значение по умолчанию (промпт + правила + образцы).</div>
     <div class="row" style="justify-content:flex-start;margin-top:6px">
       <button id="setPromptReset" data-i18n="ui.resetDefaults">Сбросить по умолчанию</button>
@@ -320,7 +345,6 @@
 <aside id="side">
   <button class="primary" id="newChat" data-i18n="ui.newChat">+ Новый чат</button>
   <div id="chatList"></div>
-  <button id="newWorkerBtn" data-i18n="ui.newWorker">Новый исполнитель</button>
   <div id="jobsBox" style="display:none"><div class="jh"><span data-i18n="ui.jobs">Задачи</span> <button id="clearDone" data-i18n="ui.clearDone">Очистить готовые</button></div>
     <div id="morningBox" style="display:none"><div class="jh" data-i18n="ui.morning">На утро</div><div id="morningList"></div></div>
     <div id="workerList"></div><div id="jobList"></div></div>
@@ -495,11 +519,32 @@
 
   // Отчёт исполнителя: отдельный блок с меткой, не от имени владельца. Текст хранится в dataset для защиты от дубля.
   var REPORT_MARK = '[report] ';
+  var CHECK_MARK = '[check] ';
+  var REVIEW_MARK = '[review] ';
+  function renderReview(text, n) {
+    var box = div('msg review');
+    var d = document.createElement('details');
+    var sm = document.createElement('summary');
+    sm.textContent = I('attention.reviewLabel', { n: n });
+    d.appendChild(sm);
+    var pre = document.createElement('pre');
+    pre.textContent = text;
+    d.appendChild(pre);
+    box.appendChild(d);
+    return box;
+  }
   function renderReport(text) {
     var box = div('msg report');
     box.dataset.text = text;
-    box.appendChild(div('rl', I('ui.reportLabel')));
-    box.appendChild(document.createTextNode(text));
+    var tm = /\u00ab([^\u00bb]+)\u00bb/.exec(text);
+    var d = document.createElement('details');
+    var sm = document.createElement('summary');
+    sm.textContent = I('ui.reportLabel') + (tm ? ' \u00ab' + tm[1] + '\u00bb' : '');
+    d.appendChild(sm);
+    var pre = document.createElement('pre');
+    pre.textContent = text;
+    d.appendChild(pre);
+    box.appendChild(d);
     return box;
   }
 
@@ -766,6 +811,21 @@
       if (wvId === d.id) scheduleWorkerView();
     });
     es.addEventListener('morning_update', function () { pollMorning(); });
+    es.addEventListener('review_state', function (e) {
+      try { var d = JSON.parse(e.data); if (d.chatId) { if (d.running) reviewRun[d.chatId] = true; else delete reviewRun[d.chatId]; } } catch (err) { /* ignore */ }
+      refreshChats();
+    });
+    es.addEventListener('review_round', function () { refreshChats(); });
+    es.addEventListener('review_summary', function (e) {
+      try { var d = JSON.parse(e.data); if (d.chatId === currentId) loadCurrent(); } catch (err) { /* ignore */ }
+    });
+    es.addEventListener('chat_note', function (e) {
+      try { var d = JSON.parse(e.data); if (d.chatId === currentId) loadCurrent(); } catch (err) { /* ignore */ }
+    });
+    es.addEventListener('chat_attention', function (e) {
+      try { var d = JSON.parse(e.data); if (d.id === currentId) { attLevel = d.level; renderAttention(d.level); } } catch (err) { /* ignore */ }
+      refreshChats();
+    });
     es.addEventListener('chat_opened', function () { loadCurrent(); });
     es.addEventListener('ask_answered', function (e) {
       var d = JSON.parse(e.data);
@@ -941,6 +1001,37 @@
   document.addEventListener('visibilitychange', sendFocus);
   sendFocus();
   var chatIds = null;
+  var reviewRun = {};
+  var attBlock = '';
+  var attLevel = 'normal';
+  function renderAttention(level) {
+    if (level) attLevel = level;
+    var blk = { not_local: 'attention.blockNotLocal', phone_chat: 'attention.blockPhone', forbidden_cwd: 'attention.blockForbidden' }[attBlock] || '';
+    Array.prototype.forEach.call($('attLevel').querySelectorAll('.segb'), function (b) {
+      var lv = b.getAttribute('data-level');
+      var heavy = lv !== 'normal';
+      b.setAttribute('aria-pressed', lv === attLevel ? 'true' : 'false');
+      b.disabled = heavy && !!blk;
+      b.title = (heavy && blk) ? I(blk) : I('attention.' + lv);
+    });
+  }
+  Array.prototype.forEach.call($('attLevel').querySelectorAll('.segb'), function (b) {
+    b.onclick = function () {
+      var v = b.getAttribute('data-level');
+      if (v === attLevel || b.disabled) return;
+      var prev = attLevel;
+      renderAttention(v);
+      api('/api/chats/attention', { id: currentId, level: v }).then(function (r) {
+        if (r.status === 200) { refreshChats(); }
+        else {
+          attLevel = prev;
+          if (r.data && r.data.code && r.data.code !== 'bad_level') attBlock = r.data.code;
+          renderAttention();
+          add(div('msg err', I('attention.setFailed') + ': ' + ((r.data && r.data.error) || r.status)));
+        }
+      });
+    };
+  });
   function grpKey(id) { return 'la.grp.' + id; }
   // Исполнители чата: сворачиваемая группа под чатом; по умолчанию развёрнута, если есть running/waiting.
   function renderGroups() {
@@ -973,8 +1064,15 @@
       d.chats.forEach(function (c) {
         var item = div('chatItem' + (c.id === currentId ? ' cur' : ''));
         var tt = div('t', c.title);
-        var sd = stateDot(c.state);
+        var sd = stateDot(reviewRun[c.id] ? 'working' : c.state);
         if (sd) tt.insertBefore(sd, tt.firstChild);
+        if (c.attention === 'heightened' || c.attention === 'continuous') {
+          var ai = document.createElement('span');
+          ai.className = 'att';
+          ai.textContent = c.attention === 'continuous' ? '\u267e' : '\ud83d\udc41';
+          ai.title = I('attention.label') + ': ' + I('attention.' + c.attention);
+          tt.appendChild(ai);
+        }
         item.appendChild(tt);
         item.appendChild(div('d', fmtDate(c.updated)));
         var x = document.createElement('button');
@@ -1014,6 +1112,7 @@
     tools = {};
     var results = {};
     history.forEach(function (m) { if (m.role === 'tool') results[m.tool_call_id] = m.content; });
+    var reviewN = 0;
     history.forEach(function (m) {
       if (m.role === 'user') {
         var uc = '', pics = [];
@@ -1022,7 +1121,12 @@
           if (p && p.type === 'text' && p.text) uc += (uc ? '\n' : '') + p.text;
           else if (p && p.type === 'image_url' && p.image_url && p.image_url.url) pics.push(p.image_url.url);
         });
-        if (uc.indexOf(REPORT_MARK) === 0) add(renderReport(uc.slice(REPORT_MARK.length)));
+        if (uc.indexOf(CHECK_MARK) === 0) { /* плановая проверка исполнителя: не показываем */ }
+        else if (uc.indexOf(REPORT_MARK) === 0) {
+          var rt = uc.slice(REPORT_MARK.length);
+          if (rt.indexOf('\u041f\u043b\u0430\u043d\u043e\u0432\u0430\u044f \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u0438\u0441\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044f') !== 0) add(renderReport(rt));
+        }
+        else if (/^\s*\[review\]\s/.test(uc)) { reviewN++; add(renderReview(uc.replace(/^\s*\[review\]\s/, ''), reviewN)); }
         else add(userMsg(uc, pics));
       } else if (m.role === 'assistant') {
         if (m.content) add(renderAgent(m.content));
@@ -1044,6 +1148,10 @@
       renderPlan(c.todo || []);
       if (c.cwd) $('cwd').value = c.cwd;
       chatConnId = c.connectionId || '';
+      attBlock = c.attentionBlock || '';
+      attLevel = c.attention || 'normal';
+      renderAttention(attLevel);
+      if (c.reviewState && c.reviewState.chatId) reviewRun[c.reviewState.chatId] = c.reviewState.running === true;
       refreshChatConn();
       pendingShown = {};
       loadPending();
@@ -1142,11 +1250,57 @@
   function pollWorkers() {
     return fetch('/api/workers').then(function (r) { return r.json(); }).then(function (d) { workers = d.workers || []; renderWorkers(); }).catch(function () {});
   }
+  function renderMorningChatItem(it) {
+    var card = div('mi');
+    var row = div('row');
+    var isProp = it.kind === 'proposal';
+    if (isProp) {
+      card.appendChild(div('mt', I('attention.proposal') + ': ' + (it.title || '')));
+      if (it.details) {
+        var dt = document.createElement('details');
+        var sm = document.createElement('summary'); sm.textContent = I('attention.details');
+        dt.appendChild(sm);
+        dt.appendChild(div('', String(it.details)));
+        card.appendChild(dt);
+      }
+      if (it.evidence) {
+        var ev = document.createElement('details');
+        var se = document.createElement('summary'); se.textContent = I('attention.evidence');
+        ev.appendChild(se);
+        ev.appendChild(div('mev', String(it.evidence)));
+        card.appendChild(ev);
+      }
+    } else {
+      card.appendChild(div('', I('attention.folder') + ': ' + (it.cwd || '') + ' \u00b7 ' + it.tool));
+      card.appendChild(div('mw', String(argsLine(it.tool, it.args || {})).slice(0, 200)));
+    }
+    function mk(label, allow, cls) {
+      var bt = document.createElement('button'); bt.textContent = label; if (cls) bt.className = cls;
+      bt.onclick = function () {
+        row.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+        api('/api/morning/' + encodeURIComponent(it.id), { allow: allow }).then(function (r) {
+          var d = r.data || {};
+          if (allow && r.status === 200 && d.kind === 'proposal' && d.chatId) {
+            return api('/api/chats/open', { id: d.chatId }).then(function () {
+              return loadCurrent();
+            }).then(function () { input.value = d.prefill || ''; input.focus(); }).then(pollMorning);
+          }
+          return pollMorning();
+        });
+      };
+      row.appendChild(bt);
+    }
+    mk(isProp ? I('attention.accept') : I('attention.allow'), true, 'primary');
+    mk(isProp ? I('attention.reject') : I('attention.deny'), false, '');
+    card.appendChild(row);
+    return card;
+  }
   function renderMorning() {
     var box = $('morningList');
     box.innerHTML = '';
     $('morningBox').style.display = morning.length ? '' : 'none';
     morning.forEach(function (it) {
+      if (it.kind === 'proposal' || it.kind === 'deferred') { box.appendChild(renderMorningChatItem(it)); return; }
       var w = workers.filter(function (x) { return x.id === it.workerId; })[0];
       var card = div('mi');
       card.appendChild(div('', (w ? w.title : it.workerId) + ' \u00b7 ' + it.tool));
@@ -1227,20 +1381,6 @@
     api('/api/workers/' + encodeURIComponent(wvId) + '/message', { text: text }).then(loadWorkerView);
   };
   // ---- форма «Новый исполнитель» ----
-  $('newWorkerBtn').onclick = function () {
-    $('nwTitle').value = ''; $('nwTask').value = ''; $('nwCwd').value = $('cwd').value; $('nwMsg').textContent = '';
-    var go = function () {
-      var sel = $('nwConn'); sel.innerHTML = '';
-      (connData.connections || []).forEach(function (c) {
-        var o = document.createElement('option'); o.value = c.id; o.textContent = c.name + ' \u2014 ' + c.model; sel.appendChild(o);
-      });
-      var local = (connData.connections || []).filter(function (c) { return String(c.baseUrl).indexOf('http://') === 0; })[0];
-      sel.value = (local ? local.id : (chatConnId || connData.activeConnection)) || '';
-      $('nwBack').className = 'modalBack open';
-      $('nwTitle').focus();
-    };
-    if ((connData.connections || []).length) go(); else refreshChatConn().then(go);
-  };
   $('nwCancel').onclick = function () { $('nwBack').className = 'modalBack'; };
   $('nwOk').onclick = function () {
     var task = $('nwTask').value.trim();
@@ -1371,7 +1511,7 @@
   $('chatConn').onchange = function () {
     var v = $('chatConn').value;
     api('/api/chats/connection', { connectionId: v }).then(function (r) {
-      if (r.status === 200) { chatConnId = v; poll(); }
+      if (r.status === 200) { chatConnId = v; if (r.data && r.data.attention) { attLevel = r.data.attention; renderAttention(attLevel); } loadCurrent(); poll(); }
       else { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); renderConnSelect(); }
     });
   };
@@ -1443,6 +1583,21 @@
       visLab.appendChild(visIn);
       visLab.appendChild(el('span', '', I('ui.connVision')));
       row.appendChild(visLab);
+      var locIn = document.createElement('input');
+      locIn.type = 'checkbox';
+      locIn.checked = c.local === true;
+      var locHint = el('span', 'connLocalHint', '');
+      var privRe = /^http:\/\/(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)(?=[:\/]|$)/i;
+      function updLocHint() { locHint.textContent = (!locIn.checked && privRe.test(String(c.baseUrl || '').trim())) ? '(' + I('attention.localHint') + ')' : ''; }
+      locIn.onchange = function () { c.local = locIn.checked; updLocHint(); };
+      urlIn.addEventListener('input', updLocHint);
+      updLocHint();
+      var locLab = el('label');
+      locLab.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:6px';
+      locLab.appendChild(locIn);
+      locLab.appendChild(el('span', '', I('attention.localModel')));
+      locLab.appendChild(locHint);
+      row.appendChild(locLab);
       row.appendChild(fld(I('ui.connLimit'), limIn));
       row.appendChild(fld(I('ui.connCtx'), ctxIn));
       var res = el('div', 'connRes');
@@ -1546,6 +1701,8 @@
       var o0 = document.createElement('option'); o0.value = ''; o0.textContent = I('ui.workerConnAsk'); wsel.appendChild(o0);
       conns.forEach(function (c) { if (!c.id) return; var o = document.createElement('option'); o.value = c.id; o.textContent = (c.name || c.id) + ' — ' + (c.model || ''); wsel.appendChild(o); });
       wsel.value = s.workerConnectionId || '';
+      $('setAttBudget').value = (typeof s.attentionBudgetMin === 'number') ? s.attentionBudgetMin : 120;
+      $('setAttRounds').value = (typeof s.attentionMaxRounds === 'number') ? s.attentionMaxRounds : 20;
       $('setWorkerCheck').value = (typeof s.workerCheckMin === 'number') ? s.workerCheckMin : 10;
       fetch('/api/night').then(function (r) { return r.json(); }).then(function (n) {
         $('setNight').checked = n.enabled === true; $('setNightFrom').value = n.from || '23:00'; $('setNightTo').value = n.to || '07:00';
@@ -1871,12 +2028,15 @@
       autostart: $('setAutostart').checked,
       workerConnectionId: $('setWorkerConn').value,
       workerCheckMin: Number($('setWorkerCheck').value),
+      attentionBudgetMin: Math.min(1440, Math.max(1, Math.floor(Number($('setAttBudget').value)) || 120)),
+      attentionMaxRounds: Math.min(200, Math.max(1, Math.floor(Number($('setAttRounds').value)) || 20)),
       phoneRelayUrl: $('setPhoneRelayUrl').value.trim(),
       phoneLinkEnabled: $('setPhoneEnabled').checked
     };
     var list = conns.map(function (c) {
       var o = { id: c.id || undefined, name: c.name, baseUrl: c.baseUrl, model: c.model, contextTokens: c.contextTokens || undefined, dailyLimit: c.dailyLimit };
       if (typeof c.vision === 'boolean') o.vision = c.vision;
+      o.local = c.local === true;
       if (c.apiKey) o.apiKey = c.apiKey;
       return o;
     });

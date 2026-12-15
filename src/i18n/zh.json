@@ -412,5 +412,28 @@
     "secDelete": "删除",
     "secEmpty": "请输入名称和值",
     "secSaved": "机密已保存"
+  },
+  "attention": {
+    "label": "关注度",
+    "normal": "普通",
+    "heightened": "加强",
+    "continuous": "持续",
+    "blockNotLocal": "不可用：该聊天未使用本地模型",
+    "blockPhone": "不可用：这是手机聊天",
+    "blockForbidden": "不可用：该文件夹禁止复查",
+    "reviewLabel": "监工复查 · 第 {n} 轮",
+    "accept": "接受",
+    "reject": "拒绝",
+    "details": "详情",
+    "evidence": "依据",
+    "proposal": "建议",
+    "allow": "允许",
+    "deny": "拒绝",
+    "folder": "文件夹",
+    "localModel": "本地模型（无费用）",
+    "localHint": "看起来是本地模型",
+    "budgetMin": "关注预算（分钟）",
+    "maxRounds": "最大复查轮数",
+    "setFailed": "无法更改关注度"
   }
 }

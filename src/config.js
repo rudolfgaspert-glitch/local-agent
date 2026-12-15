@@ -103,7 +103,8 @@ function normalizeConnection(c) {
     model: String(o.model ?? '').trim(),
     contextTokens: posInt(o.contextTokens, 32768),
     dailyLimit: nonNegInt(o.dailyLimit),
-    vision: connVision(o)
+    vision: connVision(o),
+    local: o.local === true
   }
 }
 

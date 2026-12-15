@@ -3,6 +3,7 @@
 // Любая ошибка цикла перехватывается: исполнитель получает статус failed, сервер не падает.
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { appDataDir, getConnection, getConnKey, config } from './config.js'
 import { t } from './i18n/index.js'
 import { chatCompletion, extractText } from './llm.js'
@@ -24,6 +25,8 @@ let hooks = {
   emit: () => {},
   getPolicy: () => ({ mode: 'safe', allowCommands: [], nightMode: { enabled: false, from: '23:00', to: '07:00' } }),
   requestApproval: async () => false,
+  chatNote: () => {}, // дописать строку в историю чата (элементы «На утро» с chatId)
+  chatReject: () => {}, // отклонённое предложение: заголовок в chat.reviewRejected
   onFinished: () => {} // отчёт исполнителя: вызывается один раз при переходе в done/failed (только если есть parentChatId)
 }
 const MAX_AUTO_REVIEWS = 5
@@ -832,6 +835,22 @@ export async function resolveMorning(itemId, allow) {
   const item = list.find((x) => x.id === itemId)
   if (!item) return null
   writeMorning(list.filter((x) => x.id !== itemId))
+  if (item.chatId && !item.workerId) {
+    // элементы проверки бригадира: предложения и отложенные вызовы чата
+    const kind = item.kind === 'proposal' ? 'proposal' : 'deferred'
+    const out = { ok: true, kind, chatId: item.chatId }
+    if (kind === 'proposal') {
+      if (allow) out.prefill = `Сделай: ${item.title}\n${item.details || ''}`.trimEnd()
+      else { try { hooks.chatReject(item.chatId, item.title) } catch { /* ignore */ } }
+    } else if (allow) {
+      const result = await executeTool(item.tool, item.args, undefined, { cwd: item.cwd || process.cwd() })
+      const text = `утром разрешено: ${item.tool} → ${clip(result, 300)}`
+      try { hooks.chatNote(item.chatId, text) } catch { /* ignore */ }
+      out.text = text
+    }
+    try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
+    return out
+  }
   const rec = records.get(item.workerId)
   if (rec) {
     let text
@@ -849,4 +868,128 @@ export async function resolveMorning(itemId, allow) {
   }
   try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
   return { ok: true }
+}
+
+// ---------- проверка бригадира (рычажок «Внимание») ----------
+export const REVIEW_MARK = '[review] '
+export const REVIEW_TOPICS = [
+  "the workers' results versus the tasks they were given (if no workers were used: the owner's request versus the actual result in the folder)",
+  'tests and checks (`node --check`, `node --test`; no npm, no builds)',
+  'errors in log files inside the working folder',
+  'code: bugs, indentation, typos, formatting',
+  'security (secrets in files, unsafe input handling, permissions)',
+  'design and usability',
+  'documentation (README, comments, outdated instructions)'
+]
+
+export function normTitle(s) {
+  return String(s ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.,;:!?"'`«»()\-]+$/g, '').trim()
+}
+
+function normPath(p) {
+  return path.resolve(String(p || '')).replace(/[\\/]+$/, '').toLowerCase()
+}
+
+export function newSeries(chatId, cwd, now = Date.now()) {
+  const stamp = new Date(now).toISOString().replace(/[:.]/g, '-')
+  return {
+    chatId, startedAt: now, rounds: 0, idleRounds: 0, errorStreak: 0, fixed: 0, proposed: 0, deferred: 0,
+    fixedList: [], proposedTitles: [], cur: null,
+    backup: { dir: path.join(cwd, '.la-review-backup', stamp), saved: new Set() }
+  }
+}
+
+// Причина остановки серии по ограничителям ('' = можно продолжать).
+export function reviewStopReason(series, level, { budgetMin = 120, maxRounds = 20, now = Date.now() } = {}) {
+  if (!series) return 'no series'
+  if (level === 'heightened' && series.rounds >= 1) return 'one round done'
+  if (level !== 'continuous' && level !== 'heightened') return 'level normal'
+  if (level === 'continuous' && series.idleRounds >= 2) return 'two rounds in a row without findings'
+  if (now - series.startedAt >= budgetMin * 60000) return 'time budget exhausted'
+  if (series.rounds >= maxRounds) return 'round limit reached'
+  if (series.errorStreak >= 2) return 'two rounds in a row failed'
+  return ''
+}
+
+// Причина, по которой круг запускать нельзя ('' = можно). turnKind: owner | report | review | check | phone.
+export function reviewBlockReason(a) {
+  if (!a.series) return 'no series'
+  if (a.turnKind === 'phone') return 'phone turn'
+  if (a.level !== 'heightened' && a.level !== 'continuous') return 'level normal'
+  if (a.conn?.local !== true) return 'connection is not local'
+  if (a.chatOrigin === 'phone') return 'phone chat'
+  if (a.failed && a.turnKind !== 'review') return 'turn failed' // упавший круг: решает errorStreak
+  if (a.aborted) return 'turn stopped'
+  if (a.runningWorkers > 0) return 'workers running'
+  if (a.pendingReports > 0) return 'reports pending'
+  if (a.pendingApprovals > 0 || a.pendingAnswers > 0) return 'approvals or questions pending'
+  if (a.phoneQueue > 0) return 'phone queue not empty'
+  return reviewStopReason(a.series, a.level, a)
+}
+export function shouldStartReview(a) {
+  return reviewBlockReason(a) === ''
+}
+
+// Учёт результата круга. report = {new_findings, fixed, proposed} (числа) или null; added = предложений реально добавлено.
+export function applyRoundResult(series, { report = null, failed = false, added = 0 } = {}) {
+  series.errorStreak = failed ? series.errorStreak + 1 : 0
+  let found = added
+  if (report) {
+    series.fixed += report.fixed
+    found = report.new_findings + report.fixed + Math.max(report.proposed, added)
+    series.fixedList.push(...(report.fixedList || []))
+  }
+  series.idleRounds = found === 0 ? series.idleRounds + 1 : 0
+  series.cur = null
+  return found
+}
+
+export function buildReviewPrompt({ round, continuous, series, rejected = [], proposedTitles = [], workerNote = '' }) {
+  const topic = REVIEW_TOPICS[(round - 1) % REVIEW_TOPICS.length]
+  const list = (a) => (a.length ? a.slice(-30).map((x) => '- ' + x).join('\n') : '- (none)')
+  return [
+    `Review round ${round}${continuous ? ' (continuous mode)' : ''}. The work you were asked to do is finished; now check it yourself. Reply in the language the user wrote in.`,
+    `Topic of this round: ${topic}.`,
+    workerNote,
+    'Rules:',
+    '- Every finding needs evidence: file:line, or a command and its output. No evidence, no finding.',
+    '- Small things (code bugs, indentation, typos, formatting): fix them yourself with edit_file (at most 30 changed lines per edit, existing files in this folder only), then re-check (node --check / node --test).',
+    '- Anything bigger, or anything needing the owner\'s decision: call review_propose({title, details, evidence}). Do not do it yourself.',
+    '- One command per run_command call; never join commands with ; && or |. Allowed commands are only `node --check <file>` and `node --test [folder]`.',
+    '- Do not start workers, background jobs, builds, npm scripts or remote commands. Actions outside the allowed set are deferred to the owner automatically.',
+    '- Do not repeat what is listed below.',
+    'Already fixed:', list(series.fixedList),
+    'Already proposed:', list(proposedTitles),
+    'Rejected by the owner:', list(rejected),
+    'At the end you MUST call review_report({new_findings, fixed, proposed, summary}) with counts of what this round found, fixed and proposed (0 if nothing). Then give a one-paragraph answer.'
+  ].filter((x) => x !== '').join('\n')
+}
+
+// Добавляет в «На утро» произвольный элемент проверки; id и время проставляются здесь.
+export function addMorningItem(item) {
+  const list = readMorning()
+  const full = { id: newMorningId(), ...item, at: new Date().toISOString() }
+  list.push(full)
+  writeMorning(list)
+  try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
+  return full
+}
+
+// review_propose: повтор по нормализованному title в чате и ранее отклонённые заголовки не добавляются.
+export function addProposal({ chatId, title, details = '', evidence = '' }, rejected = [], known = []) {
+  const clean = String(title ?? '').trim().slice(0, 200)
+  if (!clean) return { added: false, reason: 'empty title' }
+  const key = normTitle(clean)
+  if (rejected.some((x) => normTitle(x) === key)) return { added: false, reason: 'rejected' }
+  if (known.some((x) => normTitle(x) === key)) return { added: false, reason: 'duplicate' }
+  if (readMorning().some((x) => x.chatId === chatId && x.kind === 'proposal' && normTitle(x.title) === key)) return { added: false, reason: 'duplicate' }
+  const item = addMorningItem({ kind: 'proposal', chatId, title: clean, details: String(details ?? '').slice(0, 4000), evidence: String(evidence ?? '').slice(0, 2000) })
+  return { added: true, item }
+}
+
+// Отложенный вызов круга; точный повтор в том же чате не дублируется.
+export function addDeferred({ chatId, cwd, tool, args }) {
+  const key = JSON.stringify(args ?? null)
+  if (readMorning().some((x) => x.chatId === chatId && x.kind === 'deferred' && x.tool === tool && JSON.stringify(x.args ?? null) === key)) return { added: false }
+  return { added: true, item: addMorningItem({ kind: 'deferred', chatId, cwd, tool, args }) }
 }

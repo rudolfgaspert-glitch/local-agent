@@ -412,5 +412,28 @@
     "secDelete": "Elimina",
     "secEmpty": "Inserisci un nome e un valore",
     "secSaved": "Segreto salvato"
+  },
+  "attention": {
+    "label": "Attenzione",
+    "normal": "Normale",
+    "heightened": "Rafforzata",
+    "continuous": "Continua",
+    "blockNotLocal": "Non disponibile: la chat non usa un modello locale",
+    "blockPhone": "Non disponibile: è una chat del telefono",
+    "blockForbidden": "Non disponibile: questa cartella è vietata per le verifiche",
+    "reviewLabel": "Verifica del caposquadra · giro {n}",
+    "accept": "Accetta",
+    "reject": "Rifiuta",
+    "details": "Dettagli",
+    "evidence": "Prove",
+    "proposal": "Proposta",
+    "allow": "Consenti",
+    "deny": "Nega",
+    "folder": "Cartella",
+    "localModel": "Modello locale (senza costi)",
+    "localHint": "sembra locale",
+    "budgetMin": "Budget di attenzione, min",
+    "maxRounds": "Max giri di verifica",
+    "setFailed": "Impossibile cambiare il livello di attenzione"
   }
 }

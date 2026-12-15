@@ -30,7 +30,10 @@ function defaultExamples() {
 
 // Ход с телефона: решение политики запрашивается для КАЖДОГО инструмента, кроме этих внутренних.
 const PHONE_NO_APPROVE = new Set(['todo', 'ask_user', 'use_skill', 'mem_search', 'mem_ls', 'mem_read'])
-const APPROVAL_TOOLS = new Set(['run_command', 'write_file', 'edit_file', 'ssh', 'remote_ps', 'memory_add', 'memory_remove', 'mem_write', 'job_start', 'job_stop', 'screen_click', 'screen_type', 'screen_key', 'phone_send', 'phone_note'])
+const REVIEW_NO_APPROVE = new Set(['todo', 'use_skill', 'mem_search', 'mem_ls', 'mem_read', 'review_propose', 'review_report'])
+const REVIEW_EXTRA = new Set(['review_propose', 'review_report'])
+const REVIEW_HIDDEN = /^(worker_|job_|screen_|phone_)/
+const APPROVAL_TOOLS =new Set(['run_command', 'write_file', 'edit_file', 'ssh', 'remote_ps', 'memory_add', 'memory_remove', 'mem_write', 'job_start', 'job_stop', 'screen_click', 'screen_type', 'screen_key', 'phone_send', 'phone_note'])
 
 // Системный промпт запроса к модели. Порядок блоков: промпт → правила выбора инструментов →
 // строка языка → образцы поведения → SSH-хосты → сеть пользователя → память.
@@ -160,11 +163,15 @@ const BAD_ARGS_ERROR = 'invalid JSON in tool arguments (probably cut off). Send 
 
 async function runTurn(userMessage, history, opts) {
   const { onIteration, onTool, onToolResult, onDelta, approve, signal } = opts
+  const isReview = opts.turnMode === 'review'
   const ctx = { askUser: opts.askUser, onTodo: opts.onTodo, cwd: opts.cwd, vision: connVision(opts.conn || getConnection('')) }
+  if (isReview) { ctx.turnMode = 'review'; ctx.reviewBackup = opts.reviewBackup }
   let screenActions = 0
-  const extraTools = Array.isArray(opts.extraTools) ? opts.extraTools : []
+  // круг проверки: без исполнителей, фоновых задач, экрана и телефона; из дополнительных — только review_*
+  const extraTools = (Array.isArray(opts.extraTools) ? opts.extraTools : []).filter((x) => !isReview || REVIEW_EXTRA.has(x?.function?.name))
   const extraNames = new Set(extraTools.map((x) => x?.function?.name))
-  const toolDefs = () => (extraTools.length ? [...getToolDefinitions(), ...extraTools] : getToolDefinitions())
+  const baseDefs = () => (isReview ? getToolDefinitions().filter((x) => !REVIEW_HIDDEN.test(x?.function?.name || '')) : getToolDefinitions())
+  const toolDefs = () => (extraTools.length ? [...baseDefs(), ...extraTools] : baseDefs())
   const stopped = (reasoning, iterations) => ({ text: t('ui.stopping'), reasoning, iterations })
 
   history.push({ role: 'user', content: userMessage })
@@ -235,7 +242,7 @@ async function runTurn(userMessage, history, opts) {
         let allowed = true
         const isExtra = extraNames.has(name) && typeof opts.extraExec === 'function'
         const overLimit = SCREEN_ACTIONS.has(name) && (screenActions += 1) > SCREEN_ACTION_LIMIT
-        if (!isExtra && !overLimit && typeof approve === 'function' && (APPROVAL_TOOLS.has(name) || (opts.turnMode === 'phone' && !PHONE_NO_APPROVE.has(name)))) {
+        if (!isExtra && !overLimit && typeof approve === 'function' && (APPROVAL_TOOLS.has(name) || (opts.turnMode === 'phone' && !PHONE_NO_APPROVE.has(name)) || (isReview && !REVIEW_NO_APPROVE.has(name)))) {
           allowed = await approve(name, args)
         }
         const noApprover = SCREEN_ACTIONS.has(name) && typeof approve !== 'function'

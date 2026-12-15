@@ -3,6 +3,7 @@ import path from 'node:path'
 import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { config, getWinPass } from './config.js'
+import { reviewEditAllowed } from './policy.js'
 import { t } from './i18n/index.js'
 import * as screen from './screen.js'
 import { PS_PREFIX, createTracker, startJob, jobStatus, stopJob, listJobs } from './jobs.js'
@@ -61,6 +62,11 @@ const editFile = ({ path: target, old_text: oldText, new_text: newText, replace_
     if (typeof oldText !== 'string' || oldText === '') return { error: 'old_text не должен быть пустым' }
     if (typeof newText !== 'string') return { error: 'new_text обязателен (строка)' }
     const file = path.resolve(base, target)
+    const review = ctx && ctx.turnMode === 'review'
+    if (review) {
+      const chk = reviewEditAllowed(target, base, oldText, newText)
+      if (!chk.ok) return { error: 'review: edit not allowed (' + chk.reason + '); use review_propose' }
+    }
     const original = fs.readFileSync(file, 'utf8')
     let from = oldText
     let to = newText
@@ -73,6 +79,18 @@ const editFile = ({ path: target, old_text: oldText, new_text: newText, replace_
     if (n === 0) return { error: 'old_text не найден', hint: 'прочитай нужные строки через read_file и скопируй текст точно' }
     if (n > 1 && replaceAll !== true) return { error: `old_text встречается ${n} раз; добавь соседние строки или replace_all=true` }
     const updated = replaceAll === true ? original.split(from).join(to) : original.replace(from, () => to)
+    if (review && ctx.reviewBackup && ctx.reviewBackup.dir) {
+      const rel = path.relative(path.resolve(base), file)
+      const saved = ctx.reviewBackup.saved instanceof Set ? ctx.reviewBackup.saved : (ctx.reviewBackup.saved = new Set())
+      if (!saved.has(rel)) {
+        const dest = path.join(ctx.reviewBackup.dir, rel)
+        if (!fs.existsSync(dest)) {
+          fs.mkdirSync(path.dirname(dest), { recursive: true })
+          fs.copyFileSync(file, dest)
+        }
+        saved.add(rel)
+      }
+    }
     fs.writeFileSync(file, updated, 'utf8')
     return { ok: true, path: target, replacements: replaceAll === true ? n : 1 }
   } catch (err) {
@@ -206,9 +224,12 @@ const runCommand = ({ command, timeout_sec: timeoutSec }, signal, ctx, base) => 
   return runPowershell(String(command ?? ''), signal, ms, base)
 }
 
+// Значение как буквальная строка PowerShell в одинарных кавычках (в т.ч. «умные» кавычки удваиваются).
+export const psQuote = (v) => "'" + String(v ?? '').replace(/(['\u2018\u2019\u201A\u201B])/g, '$1$1') + "'"
+
 const searchFiles = async ({ pattern, path: target }, signal, ctx, base) => {
   const command =
-    `Get-ChildItem -Path ${target} -Recurse -File | Select-String -Pattern ${pattern} | ` +
+    `Get-ChildItem -LiteralPath ${psQuote(target)} -Recurse -File | Select-String -Pattern ${psQuote(pattern)} | ` +
     `Select-Object -First 50 | ForEach-Object { $_.Path + ':' + $_.LineNumber + ':' + $_.Line }`
   const r = await runPowershell(command, signal, undefined, base)
   if (r.error) return r

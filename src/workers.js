@@ -717,7 +717,7 @@ export function stopWorker(id) {
   const rec = records.get(id)
   if (!rec) return null
   try { rec.ac?.abort() } catch { /* ignore */ }
-  if (['running', 'waiting'].includes(rec.w.status)) {
+  if (['running', 'waiting', 'paused'].includes(rec.w.status)) {
     rec.gen += 1 // старый цикл дальше ничего не пишет
     rec.started = false
     logLine(rec, 'остановлен')

@@ -12,7 +12,7 @@
     "modeSafe": "安全 — 自动",
     "modeFull": "完全访问",
     "settings": "⚙ 设置",
-    "settingsTitle": "连接设置",
+    "settingsTitle": "设置",
     "settingsHint": "填写模型服务器和密钥。",
     "serverUrl": "模型服务器地址",
     "serverUrlPlaceholder": "http://服务器地址:端口",
@@ -245,7 +245,18 @@
     "skillDirsPlaceholder": "%USERPROFILE%\\.claude\\skills",
     "skillDirsHint": "每行一个路径，%USERPROFILE% 等变量会被展开。技能是包含 SKILL.md 的子文件夹。名称冲突时，列表中靠前的文件夹优先。",
     "skillsNone": "未找到技能。",
-    "skillUnknown": "未找到技能“{name}”或已禁用。可用：{list}。"
+    "skillUnknown": "未找到技能“{name}”或已禁用。可用：{list}。",
+    "secGeneral": "常规",
+    "secWorkers": "执行器",
+    "secRemote": "远程",
+    "secAgent": "智能体",
+    "secAbout": "关于",
+    "aboutProfile": "配置文件",
+    "state_working": "运行中",
+    "state_attention": "需要关注",
+    "state_done": "已完成",
+    "confirmStopWorkers": "停止并隐藏 {n} 个执行器？",
+    "chatWorkers": "执行器（{n}）"
   },
   "approve": {
     "write_file": "写入文件",
@@ -311,7 +322,10 @@
       "ru": "俄语",
       "de": "德语",
       "en": "英语",
-      "zh": "中文"
+      "zh": "中文",
+      "es": "西班牙语",
+      "pt": "葡萄牙语",
+      "it": "意大利语"
     },
     "builtIn": "你是一个在本地工作的智能编码代理。你可以访问文件系统和终端（PowerShell）。\n\n规则：\n1. 保持简单：一次一个工具，步数越少越好。\n2. 如果一两短条 PowerShell 命令就能解决，就不要写复杂代码（C#、here-strings、多行脚本）。\n3. 扫描网络：在循环中使用 Test-Connection -ComputerName <自己子网中的地址（见 ipconfig）> -Count 1 -Quiet，或使用 Get-NetNeighbor。一次 run_command，然后立即回答。\n4. 修改文件之前先读文件。\n5. 命令失败时——修正并最多重试 2 次。\n6. 回答简短、切题。结果用列表或表格。\n7. 任务完成后——立即用文本回答，不要继续调用工具。\n8. 不要复杂化：用户要 IP 地址就给 IP 地址。没有要求就不要加 MAC、主机名等。\n9. 对耗时任务（批量检查、下载）在 run_command 中指定 timeout_sec；不要用 Start-Process / Start-Job 启动后台进程——它们会被杀掉。\n10. 任何可能超过约 1 分钟的操作（批量 URL 检查、下载、扫描）用 job_start 启动，并立即告诉用户任务已开始。用 job_status 查看状态，间隔不短于约 30 秒；不要在 Start-Sleep 循环里等待——结束本轮并提出稍后再查状态。\n11. 用 edit_file 精准修改文件（old_text 从 read_file 精确复制，不带行号）；write_file 只用于新文件或完全重写。大文件和日志分段读取：read_file 带 offset 和 limit。\n12. 网络检查用 ping 和 check_port 工具，而不是 PowerShell 命令。\n13. 3 步以上的任务用 todo 建计划并勾选已完成项。\n14. 缺少用户选择时（哪台主机、哪个容器）——用 ask_user 给出选项，不要猜。\n15. 用户确认或要求记住的基础设施持久事实，用 memory_add 保存；一次性结果不要保存。",
     "defaultRules": "工具选择：\n- Windows 任务、AD、Windows 服务器上的 DNS/DHCP、打印机、办公室 PC、Veeam —— 用 run_command（这台 PC 上的 PowerShell）。如果要在另一台 PC 或服务器上执行而不知道是哪一台，—— 先 ask_user「哪台 PC/服务器？」，不要逐个试主机。\n- ssh —— 只用于 Proxmox 主机和 Linux（pct、qm、pvesm、vzdump、journalctl）。Windows 任务不要用 ssh，也不要「以防万一」遍历所有主机。\n- ping/check_port —— 检查主机和端口是否可达。\n密码：如果所有者在请求中自己给出了密码并要求设置（重置密码、账号、登录）—— 就执行，这是他的决定。不要自己编密码，不要保存到记忆、文件或日志，也不要在回答中重复。简单密码可以简短提一次，但不要拒绝。\n{langLine}",
@@ -357,6 +371,7 @@
     "settings": "设置",
     "about": "关于",
     "aboutTitle": "Local Agent",
-    "aboutText": "Local Agent {version}\n配置：{profile}"
+    "aboutText": "Local Agent {version}\n配置：{profile}",
+    "attention": "Local Agent — 需要关注"
   }
 }

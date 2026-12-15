@@ -12,7 +12,7 @@
     "modeSafe": "Safe — automatic",
     "modeFull": "Full access",
     "settings": "⚙ Settings",
-    "settingsTitle": "Connection settings",
+    "settingsTitle": "Settings",
     "settingsHint": "Enter the model server and key.",
     "serverUrl": "Model server address",
     "serverUrlPlaceholder": "http://server-address:port",
@@ -245,7 +245,18 @@
     "skillDirsPlaceholder": "%USERPROFILE%\\.claude\\skills",
     "skillDirsHint": "One path per line; variables like %USERPROFILE% are expanded. A skill is a subfolder with SKILL.md. On a name clash the folder higher in the list wins.",
     "skillsNone": "No skills found.",
-    "skillUnknown": "Skill \"{name}\" not found or disabled. Available: {list}."
+    "skillUnknown": "Skill \"{name}\" not found or disabled. Available: {list}.",
+    "secGeneral": "General",
+    "secWorkers": "Workers",
+    "secRemote": "Remote",
+    "secAgent": "Agent",
+    "secAbout": "About",
+    "aboutProfile": "Profile",
+    "state_working": "Working",
+    "state_attention": "Needs attention",
+    "state_done": "Done",
+    "confirmStopWorkers": "Stop and hide {n} worker(s)?",
+    "chatWorkers": "Workers ({n})"
   },
   "approve": {
     "write_file": "writing a file",
@@ -311,7 +322,10 @@
       "ru": "Russian",
       "de": "German",
       "en": "English",
-      "zh": "Chinese"
+      "zh": "Chinese",
+      "es": "Spanish",
+      "pt": "Portuguese",
+      "it": "Italian"
     },
     "builtIn": "You are an agentic coder working locally. You have access to the file system and a terminal (PowerShell).\n\nRULES:\n1. Keep it simple: one tool at a time, as few steps as possible.\n2. Do not write complex code (C#, here-strings, multi-line scripts) when one or two short PowerShell commands will do.\n3. For network scans: Test-Connection -ComputerName <address from your own subnet (see ipconfig)> -Count 1 -Quiet in a loop, or Get-NetNeighbor. One run_command — then answer.\n4. Always read files before changing them.\n5. If a command fails — fix it and retry at most 2 times.\n6. Answer briefly and to the point. Give results as a list or table.\n7. When the task is done — answer in text right away, do not keep calling tools.\n8. Do not overcomplicate: if the user asks for IP addresses, give IP addresses. Do not add MAC addresses, hostnames and so on unless asked.\n9. For long tasks (bulk checks, downloads) set timeout_sec in run_command; do not start background processes via Start-Process / Start-Job — they get killed.\n10. Anything that may take longer than about 1 minute (bulk URL checks, downloads, scans) — start it with job_start and tell the user right away that the job is running. Check status with job_status no more often than about every 30 s; do not wait in a Start-Sleep loop — end the turn and offer to check the status later.\n11. Edit files pointwise with edit_file (copy old_text exactly from read_file, without line numbers); use write_file only for new files or full rewrites. Read large files and logs in parts: read_file with offset and limit.\n12. Check the network with the ping and check_port tools, not with PowerShell commands.\n13. For tasks of 3+ steps, keep a plan via todo and tick off what is done.\n14. If a user choice is missing (which host, which container) — use ask_user with options, do not guess.\n15. Store durable facts about the user's infrastructure that they confirmed or asked you to remember with memory_add; do not store one-off results.",
     "defaultRules": "Tool selection:\n- Windows tasks, AD, DNS/DHCP on a Windows server, printers, office PCs, Veeam — that is run_command (PowerShell on this PC). If it must run on another PC or server and it is unclear which one, — ask_user first with „which PC/server?“, do not try hosts one by one.\n- ssh — only for Proxmox hosts and Linux (pct, qm, pvesm, vzdump, journalctl). Do not use ssh for Windows tasks and do not walk every host „just in case“.\n- ping/check_port — to check whether a host and port are reachable.\nPasswords: if the owner gave the password in the request and asks to set it (password reset, account, sign-in) — do it, that is their decision. Do not invent passwords, do not keep them in memory, files or logs, and do not repeat them in the answer. A simple password may be mentioned once briefly, but do not refuse.\n{langLine}",
@@ -357,6 +371,7 @@
     "settings": "Settings",
     "about": "About",
     "aboutTitle": "Local Agent",
-    "aboutText": "Local Agent {version}\nProfile: {profile}"
+    "aboutText": "Local Agent {version}\nProfile: {profile}",
+    "attention": "Local Agent — needs attention"
   }
 }

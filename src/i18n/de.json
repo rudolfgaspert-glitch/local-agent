@@ -12,7 +12,7 @@
     "modeSafe": "Sicher — automatisch",
     "modeFull": "Voller Zugriff",
     "settings": "⚙ Einstellungen",
-    "settingsTitle": "Verbindungseinstellungen",
+    "settingsTitle": "Einstellungen",
     "settingsHint": "Modellserver und Schlüssel eingeben.",
     "serverUrl": "Adresse des Modellservers",
     "serverUrlPlaceholder": "http://server-addresse:port",
@@ -245,7 +245,18 @@
     "skillDirsPlaceholder": "%USERPROFILE%\\.claude\\skills",
     "skillDirsHint": "Ein Pfad pro Zeile; Variablen wie %USERPROFILE% werden aufgelöst. Ein Skill ist ein Unterordner mit SKILL.md. Bei gleichen Namen gewinnt der Ordner weiter oben in der Liste.",
     "skillsNone": "Keine Skills gefunden.",
-    "skillUnknown": "Skill „{name}“ nicht gefunden oder deaktiviert. Verfügbar: {list}."
+    "skillUnknown": "Skill „{name}“ nicht gefunden oder deaktiviert. Verfügbar: {list}.",
+    "secGeneral": "Allgemein",
+    "secWorkers": "Worker",
+    "secRemote": "Fernzugriff",
+    "secAgent": "Agent",
+    "secAbout": "Info",
+    "aboutProfile": "Profil",
+    "state_working": "Arbeitet",
+    "state_attention": "Braucht Aufmerksamkeit",
+    "state_done": "Fertig",
+    "confirmStopWorkers": "{n} Worker stoppen und ausblenden?",
+    "chatWorkers": "Worker ({n})"
   },
   "approve": {
     "write_file": "Datei schreiben",
@@ -311,7 +322,10 @@
       "ru": "Russisch",
       "de": "Deutsch",
       "en": "Englisch",
-      "zh": "Chinesisch"
+      "zh": "Chinesisch",
+      "es": "Spanisch",
+      "pt": "Portugiesisch",
+      "it": "Italienisch"
     },
     "builtIn": "Du bist ein agentischer Coder, der lokal arbeitet. Du hast Zugriff auf das Dateisystem und ein Terminal (PowerShell).\n\nREGELN:\n1. Arbeite einfach: ein Tool pro Schritt, so wenige Schritte wie möglich.\n2. Schreibe keinen komplexen Code (C#, here-strings, mehrzeilige Skripte), wenn ein bis zwei kurze PowerShell-Befehle genügen.\n3. Für Netzwerkscans: Test-Connection -ComputerName <Adresse aus dem eigenen Subnetz (siehe ipconfig)> -Count 1 -Quiet in einer Schleife oder Get-NetNeighbor. Ein run_command — und sofort antworten.\n4. Lies Dateien immer zuerst, bevor du sie änderst.\n5. Wenn ein Befehl fehlschlägt — korrigiere und wiederhole höchstens 2 Mal.\n6. Antworte kurz und sachlich. Ergebnisse als Liste oder Tabelle.\n7. Wenn die Aufgabe erledigt ist — antworte sofort als Text, rufe keine weiteren Tools auf.\n8. Overengine nicht: wenn der Benutzer IP-Adressen will, gib IP-Adressen. Keine MAC-Adressen, Hostnamen usw., wenn nicht gefragt.\n9. Für lange Aufgaben (Massenprüfungen, Downloads) gib timeout_sec in run_command an; starte keine Hintergrundprozesse über Start-Process / Start-Job — sie werden beendet.\n10. Alles, was länger als etwa 1 Minute dauern kann (Massen-URL-Prüfungen, Downloads, Scans), über job_start starten und dem Benutzer sofort melden, dass die Aufgabe läuft. Status über job_status höchstens alle ~30 s prüfen; nicht in einer Start-Sleep-Schleife warten — beende den Schritt und biete an, den Status später abzufragen.\n11. Dateien punktuell über edit_file ändern (old_text exakt aus read_file übernehmen, ohne Zeilennummern); write_file nur für neue Dateien oder vollständiges Überschreiben. Große Dateien und Logs in Teilen lesen: read_file mit offset und limit.\n12. Netzwerk mit den Tools ping und check_port prüfen, nicht mit PowerShell-Befehlen.\n13. Für Aufgaben mit 3+ Schritten einen Plan über todo führen und Erledigtes abhaken.\n14. Wenn eine Benutzerentscheidung fehlt (welcher Host, welcher Container) — ask_user mit Optionen verwenden, nicht raten.\n15. Beständige Fakten zur Infrastruktur des Benutzers, die er bestätigt oder merken ließ, über memory_add speichern; einmalige Ergebnisse nicht speichern.",
     "defaultRules": "Toolauswahl:\n- Windows-Aufgaben, AD, DNS/DHCP auf einem Windows-Server, Drucker, Büro-PCs, Veeam — das ist run_command (PowerShell auf diesem PC). Soll etwas auf einem anderen PC oder Server laufen und ist nicht klar, welcher, — zuerst ask_user „auf welchem PC/Server?“, nicht die Hosts durchprobieren.\n- ssh — nur für Proxmox-Hosts und Linux (pct, qm, pvesm, vzdump, journalctl). ssh nicht für Windows-Aufgaben und nicht alle Hosts „der Vollständigkeit halber“ durchgehen.\n- ping/check_port — um Verfügbarkeit eines Hosts und Ports zu prüfen.\nPasswörter: wenn der Owner das Passwort selbst in der Anfrage genannt hat und setzen lässt (Passwort zurücksetzen, Konto, Anmeldung) — tu es, das ist seine Entscheidung. Passwörter nicht selbst erfinden, nicht im Gedächtnis, in Dateien oder Logs speichern und im Antworttext nicht wiederholen. Ein einfaches Passwort darf einmal kurz genannt werden, aber nicht abgelehnt werden.\n{langLine}",
@@ -357,6 +371,7 @@
     "settings": "Einstellungen",
     "about": "Über das Programm",
     "aboutTitle": "Local Agent",
-    "aboutText": "Local Agent {version}\nProfil: {profile}"
+    "aboutText": "Local Agent {version}\nProfil: {profile}",
+    "attention": "Local Agent — Aufmerksamkeit nötig"
   }
 }

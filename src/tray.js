@@ -42,6 +42,7 @@ if ($script:icon -eq $null) { $script:icon = [System.Drawing.SystemIcons]::Appli
 
 function Remove-Tray {
   try { $script:timer.Stop() } catch {}
+  try { $script:blinkTimer.Stop() } catch {}
   try { $script:notify.Visible = $false } catch {}
   try { $script:notify.Dispose() } catch {}
 }
@@ -54,6 +55,42 @@ $notify.Icon = $script:icon
 $tip = [string]$labels.tooltip
 if ($tip.Length -gt 63) { $tip = $tip.Substring(0, 63) }
 $notify.Text = $tip
+$script:tipNormal = $tip
+$script:tipAttn = $tip
+try {
+  if ($labels.attention) {
+    $ta = [string]$labels.attention
+    if ($ta.Length -gt 63) { $ta = $ta.Substring(0, 63) }
+    $script:tipAttn = $ta
+  }
+} catch {}
+$script:blinkOn = $false
+$script:blinkAlt = $false
+$script:blinkTimer = New-Object System.Windows.Forms.Timer
+$script:blinkTimer.Interval = 500
+$script:blinkTimer.add_Tick({
+  try {
+    $script:blinkAlt = -not $script:blinkAlt
+    if ($script:blinkAlt) { $script:notify.Icon = [System.Drawing.SystemIcons]::Information } else { $script:notify.Icon = $script:icon }
+  } catch { Send-Line ('error:' + $_.Exception.Message) }
+})
+
+function Set-Blink([bool]$on) {
+  try {
+    if ($on -eq $script:blinkOn) { return }
+    $script:blinkOn = $on
+    if ($on) {
+      $script:blinkAlt = $false
+      $script:notify.Text = $script:tipAttn
+      $script:blinkTimer.Start()
+    } else {
+      $script:blinkTimer.Stop()
+      $script:blinkAlt = $false
+      $script:notify.Icon = $script:icon
+      $script:notify.Text = $script:tipNormal
+    }
+  } catch { Send-Line ('error:' + $_.Exception.Message) }
+}
 
 $miOpen = New-Object System.Windows.Forms.ToolStripMenuItem
 $miOpen.Text = [string]$labels.open
@@ -158,6 +195,8 @@ $timer.add_Tick({
       }
       elseif ($line -eq 'night:on') { $miNight.Checked = $true }
       elseif ($line -eq 'night:off') { $miNight.Checked = $false }
+      elseif ($line -eq 'blink:on') { Set-Blink $true }
+      elseif ($line -eq 'blink:off') { Set-Blink $false }
       $script:pending = $script:stdin.ReadLineAsync()
     }
   } catch { Send-Line ('error:' + $_.Exception.Message) }
@@ -225,6 +264,7 @@ export function startTray({ iconPath, labels, night, onOpen, onSettings, onNight
   let stopping = false;
   let count = 0;
   let nightOn = !!night;
+  let blinking = false;
 
   const send = (line) => {
     try {
@@ -284,6 +324,16 @@ export function startTray({ iconPath, labels, night, onOpen, onSettings, onNight
         send(nightOn ? 'night:on' : 'night:off');
       } catch (e) {
         say('tray: setNight failed: ' + (e && e.message));
+      }
+    },
+    setBlink(on) {
+      try {
+        const v = !!on;
+        if (v === blinking) return;
+        blinking = v;
+        send(v ? 'blink:on' : 'blink:off');
+      } catch (e) {
+        say('tray: setBlink failed: ' + (e && e.message));
       }
     },
     stop() {

@@ -211,6 +211,69 @@ function send(res, event, data) {
 
 function broadcast(event, data) {
   for (const res of clients) send(res, event, data)
+  if (event !== 'chat_state') { try { updateStates() } catch { /* состояние не должно ронять событие */ } }
+}
+
+// ---------- состояние чатов (для точек в списке и мигания трея) ----------
+// uiFocused: окно в фокусе (POST /api/focus); без SSE-клиентов считается не в фокусе.
+let uiFocused = false
+const unseen = new Map() // chatId -> 'done' | 'attention': ход закончился, пока не смотрели
+const reportChats = new Set() // не текущие чаты с ожидающими отчётами исполнителей
+let lastStates = new Map()
+let workerPrev = new Map()
+let workerFinishedUnseen = false
+
+function isFocused() { return uiFocused && clients.size > 0 }
+
+// working: текущий чат и busy без ожидающих вопросов/одобрений.
+// attention: у текущего чата ждёт approve_request/ask_user, или есть pendingReports, или последний ход кончился ошибкой и не просмотрен.
+// done: ход закончился при окне не в фокусе (или чат не текущий); снимается, когда чат текущий и окно в фокусе.
+// idle: иначе.
+function chatStateOf(id) {
+  const cur = chat && chat.id === id
+  if (cur && busy) return (pendingApprovals.size > 0 || pendingAnswers.size > 0) ? 'attention' : 'working'
+  if (cur ? (Array.isArray(chat.pendingReports) && chat.pendingReports.length > 0) : reportChats.has(id)) return 'attention'
+  return unseen.get(id) || 'idle'
+}
+
+function chatStates() {
+  const ids = new Set([...unseen.keys(), ...reportChats])
+  if (chat) ids.add(chat.id)
+  const out = new Map()
+  for (const id of ids) out.set(id, chatStateOf(id))
+  return out
+}
+
+function updateStates() {
+  if (chat && isFocused() && !busy) unseen.delete(chat.id)
+  const now = chatStates()
+  for (const [id, st] of now) {
+    if ((lastStates.get(id) || 'idle') !== st) { for (const res of clients) send(res, 'chat_state', { id, state: st }) }
+  }
+  for (const [id, st] of lastStates) {
+    if (!now.has(id) && st !== 'idle') { for (const res of clients) send(res, 'chat_state', { id, state: 'idle' }) }
+  }
+  lastStates = now
+}
+
+const WORKER_ATTN = ['waiting', 'paused', 'failed']
+const WORKER_ENDED = ['done', 'failed', 'stopped']
+// needBlink = окно не в фокусе И (чат/исполнитель в attention, или непросмотренный done чата, или исполнитель закончил без пользователя).
+function computeNeedBlink() {
+  updateStates()
+  const focused = isFocused()
+  let attn = false
+  const next = new Map()
+  for (const w of listWorkers()) {
+    next.set(w.id, w.status)
+    const prev = workerPrev.get(w.id)
+    if (!focused && prev && prev !== w.status && WORKER_ENDED.includes(w.status)) workerFinishedUnseen = true
+    if (WORKER_ATTN.includes(w.status)) attn = true
+  }
+  workerPrev = next
+  if (focused) { workerFinishedUnseen = false; return false }
+  for (const st of lastStates.values()) if (st === 'attention' || st === 'done') attn = true
+  return attn || workerFinishedUnseen
 }
 
 function setBusy(value) {
@@ -367,6 +430,7 @@ function loadWaitingReports() {
       try {
         const loaded = loadChat(c.id)
         for (const r of Array.isArray(loaded.pendingReports) ? loaded.pendingReports : []) waitingReports.add(r.workerId)
+        if (Array.isArray(loaded.pendingReports) && loaded.pendingReports.length > 0) reportChats.add(c.id)
       } catch { /* битый чат пропускаем */ }
     }
   } catch { /* нет папки чатов */ }
@@ -385,6 +449,7 @@ function enqueueReport(parentChatId, report) {
       const other = loadChat(parentChatId)
       other.pendingReports = [...(Array.isArray(other.pendingReports) ? other.pendingReports : []), report]
       saveChat(other)
+      reportChats.add(parentChatId)
     } catch (err) {
       waitingReports.delete(report.workerId)
       log('Отчёт исполнителя: чат ' + parentChatId + ' недоступен (' + (err?.message || err) + ')')
@@ -405,6 +470,7 @@ function deliverPending() {
   if (SETUP_MODE || busy || !chat) return
   while (Array.isArray(chat.pendingReports) && chat.pendingReports.length > 0) {
     const r = chat.pendingReports.shift()
+    if (chat.pendingReports.length === 0) reportChats.delete(chat.id)
     if (!chat.pendingReports.some((x) => x.workerId === r.workerId)) waitingReports.delete(r.workerId)
     const text = t(r.auto === false ? 'worker.reportNoTurn' : 'worker.report', reportVars(r))
     broadcast('report', { text, workerId: r.workerId, title: r.title, status: r.status })
@@ -451,12 +517,13 @@ async function startTurn(message) {
   abortController = new AbortController()
   const { signal } = abortController
   const emit = (event, data) => { if (!turn.detached) broadcast(event, data) }
+  let turnFailed = false
   try {
     const result = await runAgentTurn(message, history, {
       signal,
       conn: getConnection(chat.connectionId),
       onIteration: (i) => { if (turn.detached) return; flushDeltas(); broadcast('iteration', { iteration: i }) },
-      onDelta: (d) => { if (!turn.detached) queueDelta(d) },
+      onDelta: (d) => { if (!turn.detached && d.type !== 'tool_args') queueDelta(d) },
       systemExtra: workerHint(),
       extraTools: WORKER_TOOLS,
       extraExec: execWorkerTool,
@@ -500,10 +567,13 @@ async function startTurn(message) {
   } catch (err) {
     if (turn.detached) return
     flushDeltas()
+    turnFailed = true
     broadcast('error', { message: String(err?.message || err) })
   } finally {
     turn.settled = true
     if (!turn.detached) {
+      if (turnFailed) unseen.set(chat.id, 'attention')
+      else if (!isFocused()) unseen.set(chat.id, 'done')
       persist()
       pendingApprovals.clear()
       resolveAllAnswers()
@@ -959,6 +1029,7 @@ async function handle(req, res) {
         everConnected = true
         noClientsSince = null
         send(res, 'busy', busy)
+        for (const [id, st] of lastStates) if (st !== 'idle') send(res, 'chat_state', { id, state: st })
         send(res, 'todo', Array.isArray(chat.todo) ? chat.todo : [])
         setTimeout(deliverPending, 500) // недоставленные отчёты (например, после перезапуска)
         req.on('close', () => {
@@ -1051,7 +1122,15 @@ async function handle(req, res) {
         return json(res, 200, { ok: true })
       }
       case 'GET /api/chats': {
-        return json(res, 200, { chats: listChats(), currentId: chat.id })
+        updateStates()
+        return json(res, 200, { chats: listChats().map((c) => ({ ...c, state: chatStateOf(c.id) })), currentId: chat.id })
+      }
+      case 'POST /api/focus': {
+        const body = await readBody(req)
+        uiFocused = body.focused === true
+        if (uiFocused) workerFinishedUnseen = false
+        updateStates()
+        return json(res, 200, { ok: true })
       }
       case 'GET /api/chats/current': {
         return json(res, 200, { ...chat, connectionId: chat.connectionId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [] })
@@ -1084,12 +1163,21 @@ async function handle(req, res) {
       case 'POST /api/chats/delete': {
         const body = await readBody(req)
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
+        const kids = listWorkers().filter((w) => w.parentChatId === body.id)
+        const active = kids.filter((w) => ['running', 'waiting', 'paused'].includes(w.status))
+        if (active.length > 0 && body.stopWorkers !== true) {
+          return json(res, 409, { needConfirm: true, count: active.length, error: t('ui.confirmStopWorkers', { n: active.length }) })
+        }
+        for (const w of active) stopWorker(w.id) // running|waiting|paused -> stopped (синхронно)
+        for (const w of kids) hideWorker(w.id)
         let ok
         try {
           ok = trashChat(body.id)
         } catch {
           return json(res, 400, { error: t('ui.badChatId') })
         }
+        unseen.delete(body.id)
+        reportChats.delete(body.id)
         if (body.id === chat.id) switchTo(newChat(process.cwd()))
         return json(res, 200, { ok, currentId: chat.id })
       }
@@ -1196,7 +1284,7 @@ if (SETUP_MODE) {
         labels: {
           tooltip: t('tray.tooltip'), open: t('tray.open'), tasks: t('tray.tasks'), night: t('tray.night'),
           quit: t('tray.quit'), confirmTitle: t('tray.confirmTitle'), confirm: t('tray.confirm'),
-          settings: t('tray.settings'), aboutItem: t('tray.about'), aboutTitle: t('tray.aboutTitle'),
+          attention: t('tray.attention'), settings: t('tray.settings'), aboutItem: t('tray.about'), aboutTitle: t('tray.aboutTitle'),
           about: String(t('tray.aboutText')).replace('{version}', APP_VERSION).replace('{profile}', profile.name)
         },
         night: nightSettings().enabled === true,
@@ -1218,7 +1306,8 @@ if (SETUP_MODE) {
     if (!tray) log('трей недоступен, работаем без него')
   }
   if (!TRAY_MODE) openWindow()
-  if (tray) setInterval(() => { try { tray.setStatus(activeCount()) } catch { /* ignore */ } }, 1000).unref?.()
+  setInterval(() => { try { updateStates() } catch { /* ignore */ } }, 1000).unref?.()
+  if (tray) setInterval(() => { try { tray.setStatus(activeCount()); tray.setBlink(computeNeedBlink()) } catch { /* ignore */ } }, 1000).unref?.()
   if (!NO_WINDOW && !TRAY_MODE) {
     setInterval(() => {
       if (clients.size > 0) return

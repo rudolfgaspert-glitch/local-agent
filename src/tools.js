@@ -65,12 +65,13 @@ const editFile = ({ path: target, old_text: oldText, new_text: newText, replace_
   }
 }
 
-const writeFile = ({ path: target, content }, signal, ctx, base) => {
+const writeFile = ({ path: target, content, append }, signal, ctx, base) => {
   try {
     const file = path.resolve(base, target)
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, content, 'utf8')
-    return { ok: true, path: target, bytes: Buffer.byteLength(content, 'utf8') }
+    if (append === true) fs.appendFileSync(file, content, 'utf8')
+    else fs.writeFileSync(file, content, 'utf8')
+    return { ok: true, path: target, bytes: Buffer.byteLength(content, 'utf8'), append: append === true }
   } catch (err) {
     return { error: String(err.message || err) }
   }
@@ -751,12 +752,13 @@ const baseToolDefinitions = [
     type: 'function',
     function: {
       name: 'write_file',
-      description: 'Write content to a file, creating parent directories if needed.',
+      description: 'Write content to a file, creating parent directories if needed. For big files write the first part, then call again with append: true.',
       parameters: {
         type: 'object',
         properties: {
           path: { type: 'string', description: 'Absolute or relative file path.' },
-          content: { type: 'string', description: 'Full file content to write.' }
+          content: { type: 'string', description: 'Full file content to write.' },
+          append: { type: 'boolean', description: 'Append content to the end of the file instead of overwriting. Use it to write big files in parts.' }
         },
         required: ['path', 'content']
       }

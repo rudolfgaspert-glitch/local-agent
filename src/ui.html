@@ -32,6 +32,15 @@
   .chatItem:hover { background: #262b36; }
   .chatItem.cur { background: #25406f; }
   .chatItem .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .sdot.working { background: #4c9aff; animation: sdotPulse 1.2s ease-in-out infinite; }
+  .sdot.attention { background: #ff9f2e; }
+  .sdot.done { background: #3fb950; }
+  @keyframes sdotPulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+  .wgrp { margin: 0 0 4px 14px; font-size: 12px; }
+  .wgrp .wgh { color: var(--dim); cursor: pointer; padding: 2px 4px; user-select: none; }
+  .wgrp .wgi { padding: 2px 4px 2px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wgrp .wgi:hover { background: #262b36; border-radius: 4px; }
   .chatItem .d { color: var(--dim); font-size: 11.5px; }
   .chatItem .x { display: none; position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; line-height: 16px; padding: 0; text-align: center; font-size: 14px; }
   .chatItem:hover .x { display: block; }
@@ -124,6 +133,19 @@
   #setBox input[type=text], #setBox input[type=password], #setBox input[type=number] { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
   #setBox textarea { width: 100%; box-sizing: border-box; resize: vertical; }
   #setBox { max-height: 92vh; overflow-y: auto; }
+  #setBox { width: 760px; }
+  #setLayout { display: flex; gap: 14px; margin-top: 8px; }
+  #setMenu { display: flex; flex-direction: column; gap: 2px; flex: 0 0 160px; border-right: 1px solid var(--line); padding-right: 8px; }
+  #setMenu .setMenuItem { display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; color: var(--text); cursor: pointer; font: inherit; }
+  #setMenu .setMenuItem:hover { background: var(--bg); }
+  #setMenu .setMenuItem.on { background: var(--bg); font-weight: 600; }
+  #setMenu .ml { flex: 1; }
+  #setMenu .dot { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  #setMenu .setMenuItem.dirty .dot { display: inline-block; }
+  #setBody { flex: 1; min-width: 0; }
+  .setSec { display: none; }
+  .setSec.on { display: block; }
+  @media (max-width: 640px) { #setMenu { flex-basis: 40px; } #setMenu .ml { display: none; } #setMenu .setMenuItem { justify-content: center; padding: 7px 4px; } #setMenu .dot { position: absolute; margin: -14px -14px 0 0; } #setMenu .setMenuItem { position: relative; } #setMenu .dot { top: 4px; right: 4px; margin: 0; } }
   #setBox .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
   #setMsg { min-height: 20px; margin-top: 8px; font-size: 13px; }
   #setMsg.ok { color: var(--ok); }
@@ -161,33 +183,54 @@
       <option value="full" data-i18n="ui.modeFull">Полный доступ</option>
     </select>
   </label>
-  <label class="sw"><span data-i18n="ui.language">Язык</span>
-    <select id="lang">
-      <option value="ru">Русский</option>
-      <option value="de">Deutsch</option>
-      <option value="en">English</option>
-      <option value="zh">中文</option>
-    </select>
-  </label>
   <button id="setBtn" data-i18n="ui.settings">⚙ Настройки</button>
 </header>
 
 <div id="setBack">
   <div id="setBox">
-    <h2 data-i18n="ui.settingsTitle">Настройки подключения</h2>
+    <h2 data-i18n="ui.settingsTitle">Настройки</h2>
     <div class="hint" id="setHint" data-i18n="ui.settingsHint">Укажите сервер модели и ключ.</div>
+    <div id="setLayout">
+    <div id="setMenu">
+      <button type="button" class="setMenuItem" data-sec="general" title="Общие" data-i18n-title="ui.secGeneral"><span class="mi">⚙️</span><span class="ml" data-i18n="ui.secGeneral">Общие</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="conns" title="Подключения" data-i18n-title="ui.connections"><span class="mi">🔌</span><span class="ml" data-i18n="ui.connections">Подключения</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="workers" title="Исполнители" data-i18n-title="ui.secWorkers"><span class="mi">🤖</span><span class="ml" data-i18n="ui.secWorkers">Исполнители</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="remote" title="Удалённые узлы" data-i18n-title="ui.secRemote"><span class="mi">🖥️</span><span class="ml" data-i18n="ui.secRemote">Удалённые узлы</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="agent" title="Агент" data-i18n-title="ui.secAgent"><span class="mi">🧠</span><span class="ml" data-i18n="ui.secAgent">Агент</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="skills" title="Навыки" data-i18n-title="ui.skillsSection"><span class="mi">🧩</span><span class="ml" data-i18n="ui.skillsSection">Навыки</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="about" title="О программе" data-i18n-title="ui.secAbout"><span class="mi">ℹ️</span><span class="ml" data-i18n="ui.secAbout">О программе</span><i class="dot"></i></button>
+    </div>
+    <div id="setBody">
+      <div class="setSec" id="sec-general" data-sec="general">
     <div class="fld"><span data-i18n="ui.language">Язык</span>
       <select id="setLang">
         <option value="ru">Русский</option>
         <option value="de">Deutsch</option>
         <option value="en">English</option>
         <option value="zh">中文</option>
+
+        <option value="es">Español</option>
+
+        <option value="pt">Português</option>
+
+        <option value="it">Italiano</option>
       </select>
     </div>
+    <div class="fld"><label class="sw"><input type="checkbox" id="setNight"><span data-i18n="ui.nightMode">Ночной режим</span></label>
+      <div class="row" style="justify-content:flex-start;align-items:center;margin-top:4px"><span data-i18n="ui.nightFrom" style="display:inline;margin:0">с</span><input type="text" id="setNightFrom" style="width:80px" placeholder="23:00"><span data-i18n="ui.nightTo" style="display:inline;margin:0">до</span><input type="text" id="setNightTo" style="width:80px" placeholder="07:00"></div></div>
+    <div class="fld"><label class="sw"><input type="checkbox" id="setAutostart"><span data-i18n="settings.autostart">Запускать при входе в Windows</span></label></div>
+      </div>
+      <div class="setSec" id="sec-conns" data-sec="conns">
     <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.connections">Подключения</h3>
     <div class="hint" style="font-size:12px;opacity:.75;margin-bottom:4px" data-i18n="ui.connLadderHint">Порядок = лестница: сверху сильнее. Исполнитель берёт ступень ниже чата; при 401/402/403/429 спускается ниже.</div>
     <div id="connList"></div>
     <div class="row" style="justify-content:flex-start;margin-top:6px"><button id="connAdd" data-i18n="ui.connAdd">Добавить подключение</button></div>
+      </div>
+      <div class="setSec" id="sec-workers" data-sec="workers">
+    <div class="fld"><label data-i18n="ui.workerConnLabel">Подключение для исполнителей (субагентов)</label><select id="setWorkerConn"></select></div>
+    <div class="fld"><label data-i18n="ui.workerCheckLabel">Плановая проверка исполнителей, мин</label><input type="number" id="setWorkerCheck" min="0" max="1440" step="1" style="width:100px"></div>
+      </div>
+      <div class="setSec" id="sec-remote" data-sec="remote">
     <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.sshSection">SSH (необязательно)</h3>
     <div class="fld"><span data-i18n="ui.sshUser">Пользователь</span><input type="text" id="setSshUser" spellcheck="false" placeholder="root" data-i18n-ph="ui.sshUserPlaceholder"></div>
     <div class="fld"><span data-i18n="ui.sshKeyPath">SSH-ключ (путь)</span><input type="text" id="setSsh" spellcheck="false"></div>
@@ -198,7 +241,8 @@
     <div class="fld"><span data-i18n="ui.winPassAlias">Хост</span><select id="setWinAlias"></select></div>
     <div class="fld"><span data-i18n="ui.winPassLabel">Пароль</span><input type="password" id="setWinPass" autocomplete="off" spellcheck="false"></div>
     <div class="row" style="justify-content:flex-start;margin-top:4px;align-items:center"><button id="setWinPassSave" type="button" data-i18n="ui.winPassSave">Сохранить пароль</button><span id="setWinPassState" style="margin-left:8px;font-size:12px"></span></div>
-
+      </div>
+      <div class="setSec" id="sec-agent" data-sec="agent">
     <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.promptSection">Промпт и правила агента</h3>
     <div class="fld"><span data-i18n="ui.systemPrompt">Системный промпт</span><textarea id="setPrompt" rows="8" spellcheck="false" data-i18n-ph="ui.systemPromptPlaceholder"></textarea></div>
     <div class="fld"><span data-i18n="ui.toolRules">Правила выбора инструментов</span><textarea id="setRules" rows="4" spellcheck="false" data-i18n-ph="ui.toolRulesPlaceholder"></textarea></div>
@@ -207,17 +251,20 @@
     <div class="row" style="justify-content:flex-start;margin-top:6px">
       <button id="setPromptReset" data-i18n="ui.resetDefaults">Сбросить по умолчанию</button>
     </div>
-
+      </div>
+      <div class="setSec" id="sec-skills" data-sec="skills">
     <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.skillsSection">Навыки</h3>
     <div class="fld"><span data-i18n="ui.skillDirs">Папки навыков</span><textarea id="setSkillDirs" rows="3" spellcheck="false" data-i18n-ph="ui.skillDirsPlaceholder"></textarea></div>
     <div class="hint" style="color:var(--dim);display:block" data-i18n="ui.skillDirsHint"></div>
     <div id="setSkillList" style="margin:4px 0"></div>
-
-    <div class="fld"><label class="sw"><input type="checkbox" id="setNight"><span data-i18n="ui.nightMode">Ночной режим</span></label>
-      <div class="row" style="justify-content:flex-start;align-items:center;margin-top:4px"><span data-i18n="ui.nightFrom" style="display:inline;margin:0">с</span><input type="text" id="setNightFrom" style="width:80px" placeholder="23:00"><span data-i18n="ui.nightTo" style="display:inline;margin:0">до</span><input type="text" id="setNightTo" style="width:80px" placeholder="07:00"></div></div>
-    <div class="fld"><label data-i18n="ui.workerConnLabel">Подключение для исполнителей (субагентов)</label><select id="setWorkerConn"></select></div>
-    <div class="fld"><label data-i18n="ui.workerCheckLabel">Плановая проверка исполнителей, мин</label><input type="number" id="setWorkerCheck" min="0" max="1440" step="1" style="width:100px"></div>
-    <div class="fld"><label class="sw"><input type="checkbox" id="setAutostart"><span data-i18n="settings.autostart">Запускать при входе в Windows</span></label></div>
+      </div>
+      <div class="setSec" id="sec-about" data-sec="about">
+      <div class="fld"><b id="aboutTitle"></b></div>
+      <div class="fld"><span data-i18n="ui.aboutProfile">Профиль</span><div id="aboutProfile"></div></div>
+      <div class="fld" id="aboutAuthor">Designed by Rudolf Gaspert</div>
+      </div>
+    </div>
+    </div>
     <div id="setMsg"></div>
     <div class="row">
       <button id="setSave" class="primary" data-i18n="ui.save">Сохранить</button>
@@ -540,6 +587,7 @@
   function connect() {
     es = new EventSource('/api/events');
     es.onopen = function () { connectionBack(); };
+    es.addEventListener('chat_state', function () { refreshChats(); });
     es.addEventListener('busy', function (e) { setBusy(JSON.parse(e.data) === true); });
     es.addEventListener('iteration', function (e) { step = JSON.parse(e.data).iteration; updStatus(); endLive(); });
     es.addEventListener('delta', function (e) {
@@ -812,24 +860,83 @@
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
+  // Точка состояния (working|attention|done); idle и неизвестное — без точки.
+  function stateDot(state) {
+    if (state !== 'working' && state !== 'attention' && state !== 'done') return null;
+    var d = document.createElement('span');
+    d.className = 'sdot ' + state;
+    d.title = I('ui.state_' + state);
+    return d;
+  }
+  function workerState(st) {
+    if (st === 'running') return 'working';
+    if (st === 'waiting' || st === 'paused' || st === 'failed') return 'attention';
+    if (st === 'done' || st === 'stopped') return 'done';
+    return 'idle';
+  }
+  var focusSent = null;
+  function sendFocus() {
+    var f = document.hasFocus() && !document.hidden;
+    if (f === focusSent) return;
+    focusSent = f;
+    fetch('/api/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ focused: f }) }).catch(function () { focusSent = null; });
+  }
+  window.addEventListener('focus', sendFocus);
+  window.addEventListener('blur', sendFocus);
+  document.addEventListener('visibilitychange', sendFocus);
+  sendFocus();
+  var chatIds = null;
+  function grpKey(id) { return 'la.grp.' + id; }
+  // Исполнители чата: сворачиваемая группа под чатом; по умолчанию развёрнута, если есть running/waiting.
+  function renderGroups() {
+    Array.prototype.forEach.call(document.querySelectorAll('#chatList .wgrp'), function (g) {
+      var id = g.getAttribute('data-chat');
+      var ws = workers.filter(function (w) { return w.parentChatId === id; });
+      g.innerHTML = '';
+      if (!ws.length) return;
+      var saved = null; try { saved = localStorage.getItem(grpKey(id)); } catch (e) {}
+      var open = saved === null ? ws.some(function (w) { return w.status === 'running' || w.status === 'waiting'; }) : saved === '1';
+      var h = div('wgh', (open ? '\u25be ' : '\u25b8 ') + I('ui.chatWorkers').replace('{n}', ws.length));
+      h.onclick = function () { try { localStorage.setItem(grpKey(id), open ? '0' : '1'); } catch (e) {} renderGroups(); };
+      g.appendChild(h);
+      if (!open) return;
+      ws.forEach(function (w) {
+        var r = div('wgi', w.title);
+        var d = stateDot(workerState(w.status));
+        if (d) r.insertBefore(d, r.firstChild);
+        r.onclick = function () { openWorker(w.id); };
+        g.appendChild(r);
+      });
+    });
+  }
   function refreshChats() {
     return fetch('/api/chats').then(function (r) { return r.json(); }).then(function (d) {
       currentId = d.currentId;
+      chatIds = d.chats.map(function (c) { return c.id; });
       var list = $('chatList');
       list.innerHTML = '';
       d.chats.forEach(function (c) {
         var item = div('chatItem' + (c.id === currentId ? ' cur' : ''));
-        item.appendChild(div('t', c.title));
+        var tt = div('t', c.title);
+        var sd = stateDot(c.state);
+        if (sd) tt.insertBefore(sd, tt.firstChild);
+        item.appendChild(tt);
         item.appendChild(div('d', fmtDate(c.updated)));
         var x = document.createElement('button');
         x.className = 'x'; x.textContent = '×'; x.title = I('ui.deleteChatTitle');
         x.onclick = function (ev) {
           ev.stopPropagation();
           if (!confirm(I('ui.deleteChat'))) return;
-          api('/api/chats/delete', { id: c.id }).then(function (r) {
+          var done = function (r) {
+            if (r.status === 409 && r.data && r.data.needConfirm) {
+              if (!confirm(I('ui.confirmStopWorkers').replace('{n}', r.data.count))) return;
+              return api('/api/chats/delete', { id: c.id, stopWorkers: true }).then(done);
+            }
             if (r.status !== 200) { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); return; }
             if (c.id === currentId) loadCurrent(); else refreshChats();
-          });
+            pollWorkers();
+          };
+          api('/api/chats/delete', { id: c.id }).then(done);
         };
         item.appendChild(x);
         item.onclick = function () {
@@ -840,7 +947,11 @@
           });
         };
         list.appendChild(item);
+        var g = div('wgrp'); g.setAttribute('data-chat', c.id);
+        list.appendChild(g);
       });
+      renderGroups();
+      renderWorkers();
     }).catch(function () {});
   }
   function renderHistory(history) {
@@ -947,9 +1058,12 @@
   function renderWorkers() {
     var box = $('workerList');
     box.innerHTML = '';
-    workers.forEach(function (w) {
+    workers.filter(function (w) { return !w.parentChatId || !chatIds || chatIds.indexOf(w.parentChatId) < 0; }).forEach(function (w) {
       var row = div('wk');
-      row.appendChild(div('wt', w.title));
+      var wt = div('wt', w.title);
+      var wd = stateDot(workerState(w.status));
+      if (wd) wt.insertBefore(wd, wt.firstChild);
+      row.appendChild(wt);
       var m = div('wm');
       var b = document.createElement('span'); b.className = 'badge ' + w.status; b.textContent = I('ui.st_' + w.status);
       m.appendChild(b);
@@ -959,6 +1073,7 @@
       if (isFinishedW(w.status)) row.appendChild(xButton(function () { fetch('/api/workers/' + encodeURIComponent(w.id) + '/hide', { method: 'POST' }).then(pollWorkers); }));
       box.appendChild(row);
     });
+    renderGroups();
     updJobsBox(); updClear();
   }
   function pollWorkers() {
@@ -1315,6 +1430,19 @@
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
   }
+  var secKeys = ['general', 'conns', 'workers', 'remote', 'agent', 'skills', 'about'];
+  function showSection(id) {
+    if (secKeys.indexOf(id) < 0) id = 'general';
+    Array.prototype.forEach.call(document.querySelectorAll('#setBody .setSec'), function (e) { e.classList.toggle('on', e.getAttribute('data-sec') === id); });
+    Array.prototype.forEach.call(document.querySelectorAll('#setMenu .setMenuItem'), function (e) { e.classList.toggle('on', e.getAttribute('data-sec') === id); });
+    try { localStorage.setItem('la.setSection', id); } catch (e) {}
+  }
+  function clearDots() { Array.prototype.forEach.call(document.querySelectorAll('#setMenu .setMenuItem'), function (e) { e.classList.remove('dirty'); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('#setMenu .setMenuItem'), function (b) { b.onclick = function () { showSection(b.getAttribute('data-sec')); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('#setBody .setSec'), function (sc) {
+    var mark = function () { var it = document.querySelector('#setMenu .setMenuItem[data-sec="' + sc.getAttribute('data-sec') + '"]'); if (it) it.classList.add('dirty'); };
+    sc.addEventListener('input', mark); sc.addEventListener('change', mark);
+  });
   function openSettings(hint) {
     setMsg('');
     $('setHint').style.display = hint ? 'block' : 'none';
@@ -1354,6 +1482,11 @@
       skillOff = s.disabledSkills || [];
       renderSkills(s.skills || []);
       applyPromptPlaceholders();
+      $('aboutTitle').textContent = 'Local Agent ' + (s.version || '');
+      $('aboutProfile').textContent = s.profile || '';
+      clearDots();
+      var last = 'general'; try { last = localStorage.getItem('la.setSection') || 'general'; } catch (e) {}
+      showSection(last);
       $('setBack').className = 'open';
       return s;
     });
@@ -1385,7 +1518,7 @@
   $('setSkillDirs').onchange = function () {
     fetch('/api/skills?dirs=' + encodeURIComponent($('setSkillDirs').value)).then(function (r) { return r.json(); }).then(function (d) { renderSkills(d.skills || []); }).catch(function () {});
   };
-  function closeSettings() { $('setBack').className = ''; }
+  function closeSettings() { $('setBack').className = ''; clearDots(); }
   $('setBtn').onclick = function () { openSettings(''); };
   $('setCancel').onclick = closeSettings;
   // «Сбросить по умолчанию»: пустые поля = значения из i18n. Сохраняется отдельным запросом.
@@ -1401,13 +1534,6 @@
   };
   // Смена языка в окне Настроек: сразу на экран, сохранение — вместе с «Сохранить».
   $('setLang').onchange = function () { applyLang($('setLang').value, true); };
-  $('lang').onchange = function () {
-    var v = $('lang').value;
-    postJson('/api/settings', { language: v }).then(function (r) {
-      if (r.ok) applyLang(v, false);
-      else $('lang').value = currentLang;
-    }).catch(function () { $('lang').value = currentLang; });
-  };
   // Перерисовать статические подписи окна на выбранный язык.
   function applyLabels() {
     document.documentElement.lang = currentLang;
@@ -1536,7 +1662,6 @@
         var lang = r.data.language || body.language;
         // Новый язык — подставить новый словарь и перерисовать окно до закрытия Настроек.
         return applyLang(lang, false).then(function () {
-          $('lang').value = lang;
           closeSettings();
           setMsg(I('ui.languageSaved') + ' \u2014 ' + I('ui.promptApplied'), 'ok');
           refreshChatConn();
@@ -1557,7 +1682,6 @@
   }).catch(function () { if (wantSettings) openSettings(''); });
   connect();
   loadCurrent();
-  $('lang').value = currentLang;
   $('setLang').value = currentLang;
   applyLabels();
   input.focus();

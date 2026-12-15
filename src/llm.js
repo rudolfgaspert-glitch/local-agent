@@ -148,7 +148,7 @@ export async function chatCompletion(messages, tools, signal, conn) {
     model: conn.model,
     messages: prepareMessages(messages, conn),
     stream: false,
-    max_tokens: 4096
+    max_tokens: config.maxOutputTokens
   }
   if (tools) body.tools = tools
 
@@ -206,7 +206,7 @@ export async function chatCompletionStream(messages, tools, signal, onDelta, con
     model: conn.model,
     messages: prepareMessages(messages, conn),
     stream: true,
-    max_tokens: 4096
+    max_tokens: config.maxOutputTokens
   }
   if (tools) body.tools = tools
 
@@ -272,6 +272,7 @@ export async function chatCompletionStream(messages, tools, signal, onDelta, con
           if (tc.id) slot.id = tc.id
           if (tc.function?.name) slot.function.name += tc.function.name
           if (tc.function?.arguments) slot.function.arguments += tc.function.arguments
+          if (tc.function?.arguments && typeof onDelta === 'function') onDelta({ type: 'tool_args', text: '' })
         }
         if (choice.finish_reason) finishReason = choice.finish_reason
       }

@@ -1,6 +1,6 @@
 {
   "name": "local-agent",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "type": "module",
   "private": true,
   "bin": {
@@ -12,6 +12,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:github": "node build.mjs --profile github",
+    "build:homelab": "node build.mjs --profile homelab",
     "check:i18n": "node src/i18n/check.mjs"
   },
   "dependencies": {

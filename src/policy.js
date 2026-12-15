@@ -17,16 +17,60 @@ const FORBIDDEN = [
   /\bInvoke-/i, /(^|[\s;|(])iex(\s|$)/i, /-EncodedCommand/i, /\bStart-Process/i,
   /\bRemove-/i, /\bSet-/i, /\bNew-/i, /\bStop-/i, /\bRestart-/i, /\bOut-File/i,
   /\bAdd-Content/i, /\bCopy-/i, /\bMove-/i, /\bRename-/i, /\bClear-/i,
-  /\bFormat-Volume/i, /-Force\b/i
+  /\bFormat-Volume/i, /-Force/i, /@\(/,
+  /\.\s*[$(]/, /['")]\s*\(/
 ]
+
+const PS_FORBIDDEN = [
+  /-(Install|AutoReboot|IgnoreReboot|Download|Hide|AcceptAll)\b/i, /\bGet-WUInstall\b/i,
+  /\bGet-(WindowsUpdate\w*|WU\w*)\b[^|;\r\n]*\s-/i,
+  /-(LogPath|DestinationPath|Destination|RegistryConfigFilePath|OutFile|OutputPath)/i,
+]
+const GET_SAFE = new Set(('get-process get-service get-childitem get-content get-item get-itemproperty get-date get-location get-psdrive ' +
+  'get-volume get-disk get-physicaldisk get-partition get-computerinfo get-hotfix get-netadapter get-netipaddress get-netipconfiguration ' +
+  'get-netroute get-nettcpconnection get-netfirewallrule get-dnsclientserveraddress get-ciminstance get-wmiobject get-winevent get-eventlog ' +
+  'get-counter get-scheduledtask get-acl get-filehash get-command get-help get-module get-timezone get-culture get-host get-localuser ' +
+  'get-localgroup get-localgroupmember get-smbshare get-printer get-printerport get-printerdriver get-printjob get-windowsupdate get-wuhistory').split(' '))
+const FOREACH_RE = /\bforeach(?:-object)?\b/gi
+const NVSMI_ARG_RE = /^(-q|-L|-i|\d+|-d|[A-Z,]+|--query-gpu=\S+|--format=\S+|--id=\d+|--query-compute-apps=\S+)$/
+const nvsmiArgsOk = (args) => args.every((a) => NVSMI_ARG_RE.test(a))
+
+// ForEach-Object / foreach допустим только с блоком { } или -Process { } (проверка по всей строке, до разбиения по { })
+function psForEachUnsafe(cmd) {
+  for (const m of cmd.matchAll(FOREACH_RE)) {
+    if (!/^\s*(\{|-Process\s*\{)/i.test(cmd.slice(m.index + m[0].length))) return true
+  }
+  return false
+}
+
+function psSegmentOk(rawWords) {
+  const words = rawWords.map((w) => w.replace(/['"]/g, ''))
+  const first = words[0].toLowerCase()
+  const two = words.slice(0, 2).join(' ').toLowerCase()
+  const args = words.slice(1)
+  if (first === 'ipconfig') return args.length === 0 || (args.length === 1 && /^\/(all|displaydns)$/i.test(args[0]))
+  if (first === 'arp') {
+    for (let i = 0; i < args.length; i += 1) {
+      if (/^(-a|\/a|-g|-v)$/i.test(args[i])) continue
+      if (/^-N$/i.test(args[i]) && /^[0-9.]+$/.test(args[i + 1] || '')) { i += 1; continue }
+      return false
+    }
+    return true
+  }
+  if (two === 'git diff' || two === 'git log') return !args.some((a) => /^--ou/i.test(a))
+  if (first === 'nvidia-smi') return nvsmiArgsOk(args)
+  return true
+}
 
 export function isSafeCommand(cmd, extra = []) {
   if (typeof cmd !== 'string' || !cmd.trim()) return false
+  cmd = cmd.replace(/[\u2013\u2014\u2015]/g, '-').replace(/[\u2018\u2019\u201A\u201B]/g, "'").replace(/[\u201C\u201D\u201E]/g, '"')
   if (FORBIDDEN.some((re) => re.test(cmd))) return false
+  if (PS_FORBIDDEN.some((re) => re.test(cmd)) || psForEachUnsafe(cmd)) return false
   const normalized = cmd.replace(/&&/g, ';')
   if (/(^|[\s;|])&/.test(normalized)) return false
   const allow = new Set([...SAFE_WORDS, ...extra.map((s) => String(s).trim().toLowerCase())])
-  const segments = normalized.split(/\|\||\||;|\{|\}|\r?\n/)
+  const segments = normalized.split(/\|\||\||;|\{|\}|\(|\)|\r?\n/)
   let seen = false
   for (const raw of segments) {
     const words = raw.trim().split(/\s+/).filter(Boolean)
@@ -38,8 +82,9 @@ export function isSafeCommand(cmd, extra = []) {
     }
     const first = words[0].toLowerCase()
     const two = words.slice(0, 2).join(' ').toLowerCase()
-    const isGet = first.startsWith('get-') && first !== 'get-credential'
+    const isGet = GET_SAFE.has(first) || /^get-ad[a-z]+$/.test(first)
     if (!(isGet || allow.has(first) || allow.has(two))) return false
+    if (!psSegmentOk(words)) return false
   }
   return seen
 }
@@ -54,17 +99,65 @@ const LINUX_SAFE = [
 const LINUX_SAFE_SET = new Set(LINUX_SAFE)
 
 const LINUX_FORBIDDEN = [
-  />/, /`/, /\$\(/, /\bsed\b[^|;&\n]*\s-\w*i/, /\bsystem\s*\(/, /\bsort\b[^|;&\n]*\s-o\b/, /\bss\b[^|;&\n]*\s-\w*K/,
-  /\b(tee|rm|reboot|shutdown|poweroff|kill|killall|pkill|apt|apt-get|dpkg|mv|cp|chmod|chown|dd|mkfs|wipefs)\b/,
+  />/, /`/, /\$\(/, /\bsed\b[^|;&\n]*\s-\w*i/, /\bsystem\s*\(/, 
+  /\b(tee|rm|reboot|shutdown|poweroff|halt|kill|killall|pkill|apt|apt-get|dpkg|mv|cp|chmod|chown|dd|mkfs|wipefs)\b/,
   /--(vacuum\S*|rotate|flush)\b/
 ]
-const IP_MUTATING = new Set(['add', 'del', 'delete', 'set', 'flush', 'change', 'replace', 'append'])
+const IP_OPTS = new Set(['-4', '-6', '-br', '-brief', '-s', '-d', '-j', '-c', '-o'])
+const IP_OBJECTS = new Set(['a', 'addr', 'address', 'l', 'link', 'r', 'route', 'n', 'neigh', 'ru', 'rule', 'netns'])
+const IP_VERBS = new Set(['show', 'list', 'ls', 'lst', 'get'])
+const IP_NETNS_VERBS = new Set(['list', 'ls', 'show', 'identify'])
+
+function ipOk(args) {
+  let i = 0
+  while (i < args.length && args[i].startsWith('-')) {
+    if (IP_OPTS.has(args[i])) i += 1
+    else if (/^-(n|netns)$/.test(args[i]) && /^[\w.-]+$/.test(args[i + 1] || '') && !args[i + 1].startsWith('-')) i += 2
+    else return false
+  }
+  const obj = args[i]
+  if (obj === undefined) return true
+  if (!IP_OBJECTS.has(obj)) return false
+  const verb = args[i + 1]
+  if (verb === undefined) return true
+  return obj === 'netns' ? IP_NETNS_VERBS.has(verb) : IP_VERBS.has(verb)
+}
+const LINUX_HOSTNAME_OK = new Set(['-I', '-i', '-f', '-s', '-d', '-A', '-a', '--fqdn', '--short', '--all-ip-addresses', '--all-fqdns'])
+
+const JOURNAL_FLAGS = new Set(['-k', '-r', '-e', '-x', '-q', '-b', '-u', '-n', '-p', '-o', '--no-pager', '--list-boots', '--disk-usage', '--boot'])
+
+function linuxSegmentOk(words, raw) {
+  const first = words[0]
+  const args = words.slice(1)
+  if (/['"\\$]/.test(raw) && first !== 'grep' && first !== 'awk') return false
+  if (first === 'ip') return ipOk(args)
+  if (first === 'date') return args.every((a) => /^(\+\S*|-u|--utc|-R|-I\w*|--iso-8601(=\w+)?|--rfc-3339=\w+)$/.test(a))
+  if (first === 'hostname') return args.every((a) => LINUX_HOSTNAME_OK.has(a))
+  if (first === 'sensors') return args.every((a) => a === '-u' || a === '-A' || a === '-j' || (!a.startsWith('-') && /^[a-z0-9_*-]+$/.test(a)))
+  if (first === 'uniq') return args.every((a) => ['-c', '-d', '-u', '-i'].includes(a))
+  if (first === 'sort') return !args.some((a) => /^-[A-Za-z]*[oST]|^--(o|com|t)/.test(a))
+  if (first === 'ss') return !args.some((a) => /^-[A-Za-z]*[DK]|^--(d|k)/.test(a))
+  if (first === 'awk') return !args.some((a) => a.startsWith('-') && !a.startsWith('-F')) && !/@|getline/.test(raw)
+  if (first === 'journalctl') return args.every((a) => !a.startsWith('-') || JOURNAL_FLAGS.has(a) || /^--(since|until|unit|lines|output|priority|boot)=\S*$/.test(a))
+  if (first === 'nvidia-smi') return nvsmiArgsOk(args)
+  return true
+}
 
 export function isSafeLinuxCommand(cmd) {
   if (typeof cmd !== 'string' || !cmd.trim()) return false
+  if (/\\["'|;&\r\n]/.test(cmd)) return false
   if (LINUX_FORBIDDEN.some((re) => re.test(cmd))) return false
   // одиночный & запрещён (&& — разделитель)
   if (/&/.test(cmd.replace(/&&/g, ';'))) return false
+  let q = null
+  for (const ch of cmd) {
+    if (q) {
+      if (ch === q) q = null
+      else if (/[|;&\r\n]/.test(ch) || (q === '"' && /[$()<>{}`]/.test(ch))) return false
+    } else if (/[$()<>{}`]/.test(ch)) return false
+    else if (ch === "'" || ch === '"') q = ch
+  }
+  if (q) return false
   const segments = cmd.replace(/&&/g, ';').split(/\|\||\||;|\r?\n/)
   let seen = false
   for (const raw of segments) {
@@ -72,14 +165,13 @@ export function isSafeLinuxCommand(cmd) {
     if (words.length === 0) continue
     seen = true
     if (words[0] === 'pct' && words[1] === 'exec') {
-      const i = words.indexOf('--')
-      if (i < 0 || i === words.length - 1) return false
-      words = words.slice(i + 1)
+      if (!(/^\d+$/.test(words[2] || '') && words[3] === '--' && words.length > 4)) return false
+      words = words.slice(4)
     }
     const first = words[0]
     const two = words.slice(0, 2).join(' ')
     if (!(LINUX_SAFE_SET.has(first) || LINUX_SAFE_SET.has(two))) return false
-    if (first === 'ip' && words.some((w) => IP_MUTATING.has(w))) return false
+    if (!linuxSegmentOk(words, raw)) return false
   }
   return seen
 }

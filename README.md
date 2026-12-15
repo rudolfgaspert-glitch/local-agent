@@ -78,6 +78,10 @@ npm run build          # dist\<профиль>\local-agent.exe и LocalAgent-Set
 - 🔔 в шапке показывает всё, что ждёт владельца, по всем чатам.
 - Точки состояния: синяя пульсирующая — работает; оранжевая — ждёт вас; серая ✓ — готово; красная — ошибка.
 
+## 1.2.3
+
+- Более безопасные проверки команд в режиме «safe»: изменяющие команды больше не проходят как «безопасные».
+
 ## English
 
 Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server (llama.cpp, Ollama, LM Studio, ...). It reads and edits files, runs PowerShell commands, searches code and can optionally use SSH.
@@ -118,6 +122,10 @@ A switch in the chat header, set per chat: Normal / Enhanced / Continuous.
 - Background jobs belong to the chat that started them and have a short title.
 - 🔔 in the header lists everything waiting for the owner across chats.
 - State dots: blue pulsing — working, orange — waiting, grey ✓ — done, red — error.
+
+## 1.2.3
+
+- Safer command checks in «safe» mode: state-changing commands no longer pass as «safe».
 
 ## Лицензия / License
 

@@ -12,14 +12,20 @@ import { scanSkills } from './skills.js'
 import { usageToday } from './llm.js'
 import { LANGS, DEFAULT_LANG, t, dict } from './i18n/index.js'
 import { runSetup, detectSetupMode } from './setup.js'
-import { findAppBrowser, openAppWindow } from './browser.js'
+import { findAppBrowser, openAppWindow, closeAppWindows } from './browser.js'
 import { runAgentTurn, defaultToolRules } from './agent.js'
+import { runPeerFlow, askColleague, dutyPeerConn, ASK_COLLEAGUE_TOOL } from './peer-flow.js'
+import { executeTool } from './tools.js'
+import { memWrite } from './memcenter.js'
+import { sendNtfy, sendNtfyWithRetry } from './ntfy.js'
+import { DUTY_TOOLS, sanitizeReport, dutyPromptText, buildTurnMessage, buildPeriodMessage, buildDigestCommentMessage, buildFirstMessage } from './duty-tools.js'
+import { parseWatch, runPhaseA, applyResults, applyObservations, planNotifications, buildDigest, shouldDigest, markDigest, loadState, saveState, appendPeriodLog, approvedHash, critRecheckMs, DUTY_SETTING_KEYS, validateDutySetting, dutyCfg, shouldTickNow, tickCounts, tickNoteText, tickNoteContent, buildTickDetails, watchDiffText, checksSignature, raiseSys, clearSys, noteTurnOutcome, noteSkippedB, deferKey, deferGate, deferBind, resetDeferGate, addFact, writeSummaryFile, readSummaryFile, rotateReason, archivePeriod, dirSizeBytes, readPeriodTick, programPeriodSummary } from './duty.js'
 import { decide } from './policy.js'
 import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs, turnContext } from './jobs.js'
-import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, archiveFinishedWorkers, startArchiveTimer, computeChatCounts, buildAttentionAll, workersDueForCheck, markChecked, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
+import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, archiveFinishedWorkers, startArchiveTimer, computeChatCounts, buildAttentionAll, workersDueForCheck, markChecked, updateMorningItem, listDutyMorning, repointDutyMorning, addMorningItem, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
 import { newChat, saveChat, loadChat, listChats, trashChat } from './chats.js'
 import { logTurn } from './memcenter.js'
-import { saveSecret, deleteSecret, listSecrets, refreshSecretCache } from './secrets.js'
+import { saveSecret, deleteSecret, listSecrets, refreshSecretCache, getSecret } from './secrets.js'
 import { qrSvg } from './qr.js'
 import { phoneNotice } from './phonelink.js'
 import { redactSecrets } from './secrets.js'
@@ -274,7 +280,8 @@ function isFocused() { return uiFocused && clients.size > 0 }
 // idle: иначе.
 function chatStateOf(id) {
   const cur = chat && chat.id === id
-  if (cur && busy) return (pendingApprovals.size > 0 || pendingAnswers.size > 0) ? 'attention' : 'working'
+  const dutyElsewhere = busy && currentTurn?.duty === true && id !== settings.dutyChatId
+  if (cur && busy && !dutyElsewhere) return (pendingApprovals.size > 0 || pendingAnswers.size > 0) ? 'attention' : 'working'
   if (cur ? (Array.isArray(chat.pendingReports) && chat.pendingReports.length > 0) : reportChats.has(id)) return 'attention'
   if (!cur && checkWaiting.has(id)) return 'attention'
   return unseen.get(id) || 'idle'
@@ -323,7 +330,7 @@ function computeNeedBlink() {
 function setBusy(value) {
   busy = value
   broadcast('busy', value)
-  if (!value) { flushEnded(); flushNotes(); setTimeout(deliverPending, 0); setTimeout(phoneDrain, 20) } // отчёты, пришедшие во время хода; очередь заданий с телефона
+  if (!value) { flushEnded(); flushNotes(); setTimeout(() => { try { dutyWaitingCheck() } catch { /* ignore */ } }, 0); setTimeout(deliverPending, 5); setTimeout(phoneDrain, 20) } // отчёты, пришедшие во время хода; очередь заданий с телефона
 }
 
 function clip(value) {
@@ -605,7 +612,35 @@ async function startTurn(message, turnOpts = {}) {
   const emit = (event, data) => { if (!turn.detached) broadcast(event, data) }
   let turnFailed = false
   try {
-    const result = await turnContext.run({ chatId: turnChatId }, () => runAgentTurn(message, history, {
+    const onTool = (name, args, id) => {
+      if (turn.detached) return
+      flushDeltas()
+      broadcast('tool', {
+        name, args, id,
+        auto: decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow'
+      })
+    }
+    const onToolResult = (name, r, id, shot) => emit('tool_result', { name, id, result: clip(r), ...(shot ? { shot } : {}) })
+    const approve = async (name, args) => {
+      if (isReviewTurn) {
+        if (signal.aborted || turn.detached || series !== turnSeries) return false
+        if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, 'review') === 'allow') return true
+        if (name === 'ask_user') { deferQuestion(args?.question, args?.options, turnChatId, turnSeries); return 'deferred' }
+        const r = addDeferred({ chatId: turnChatId, cwd: turnCwd, tool: name, args })
+        if (r.added) turnSeries.deferred += 1
+        return 'deferred'
+      }
+      if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow') return true
+      if (signal.aborted || turn.detached) return false
+      const id = randomUUID()
+      return new Promise((resolve) => {
+        pendingApprovals.set(id, resolve)
+        broadcast('approve_request', { id, name, args })
+      })
+    }
+    const peerConn = turnMode === '' && turnKind === 'owner' && chat.peerId && config.connections.some((c) => c.id === chat.peerId) ? getConnection(chat.peerId) : null
+    const runFn = peerConn ? (m, h, o) => runPeerFlow(m, h, o) : runAgentTurn
+    const result = await turnContext.run({ chatId: turnChatId }, () => runFn(message, history, {
       signal,
       turnMode,
       ...(turnMode === 'phone' ? { cwd: PHONE_WORK } : {}),
@@ -618,15 +653,8 @@ async function startTurn(message, turnOpts = {}) {
       extraTools: isReviewTurn ? REVIEW_TOOLS : WORKER_TOOLS,
       extraExec: isReviewTurn ? (n, a) => execReviewTool(n, a, turnChatId, turnSeries) : execWorkerTool,
       onWatchdog: () => log('watchdog: ход прерван, нет активности ' + (config.turnIdleMs / 1000) + ' с'),
-      onTool: (name, args, id) => {
-        if (turn.detached) return
-        flushDeltas()
-        broadcast('tool', {
-          name, args, id,
-          auto: decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow'
-        })
-      },
-      onToolResult: (name, r, id, shot) => emit('tool_result', { name, id, result: clip(r), ...(shot ? { shot } : {}) }),
+      onTool,
+      onToolResult,
       onTodo: (items) => {
         if (turn.detached) return
         chat.todo = items
@@ -641,23 +669,8 @@ async function startTurn(message, turnOpts = {}) {
           broadcast('ask_user', { id, question, options, allowText })
         })
       },
-      approve: async (name, args) => {
-        if (isReviewTurn) {
-          if (signal.aborted || turn.detached || series !== turnSeries) return false
-          if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, 'review') === 'allow') return true
-          if (name === 'ask_user') { deferQuestion(args?.question, args?.options, turnChatId, turnSeries); return 'deferred' }
-          const r = addDeferred({ chatId: turnChatId, cwd: turnCwd, tool: name, args })
-          if (r.added) turnSeries.deferred += 1
-          return 'deferred'
-        }
-        if (decide(name, args, settings.mode, turnCwd, settings.allowCommands, turnMode) === 'allow') return true
-        if (signal.aborted || turn.detached) return false
-        const id = randomUUID()
-        return new Promise((resolve) => {
-          pendingApprovals.set(id, resolve)
-          broadcast('approve_request', { id, name, args })
-        })
-      }
+      approve,
+      ...(peerConn ? { peerConn, onSpeaker: (s) => { if (turn.detached) return; flushDeltas(); broadcast('speaker', { speaker: s }) }, onPhase: (p) => { if (turn.detached) return; flushDeltas(); broadcast('phase', { phase: p }) } } : {})
     }))
     if (turn.detached) return
     flushDeltas()
@@ -690,6 +703,7 @@ async function startTurn(message, turnOpts = {}) {
 
 // Принудительно завершить «зависший» ход: его поздние результаты игнорируются.
 function forceDetach(turn) {
+  if (turn.duty) return
   if (turn.detached || turn.settled || currentTurn !== turn) return
   turn.detached = true
   log('stop: ход принудительно отсоединён (завис дольше ' + STOP_GRACE_MS / 1000 + ' с)')
@@ -745,7 +759,7 @@ function attentionMaxRounds() {
   return Number.isFinite(v) && v >= 1 ? v : 20
 }
 function chatLevel(c = chat) {
-  return c && (c.attention === 'heightened' || c.attention === 'continuous') ? c.attention : 'normal'
+  return c && (c.attention === 'heightened' || c.attention === 'continuous' || c.attention === 'duty') ? c.attention : 'normal'
 }
 function attentionOf(id) {
   if (chat && chat.id === id) return chatLevel()
@@ -789,7 +803,7 @@ function syncReview() {
 }
 function beginSeries() {
   endSeries('new owner message')
-  if (!chat || chatLevel() === 'normal' || attentionBlock(chat, process.cwd())) return
+  if (!chat || !['heightened', 'continuous'].includes(chatLevel()) || attentionBlock(chat, process.cwd())) return
   series = newSeries(chat.id, process.cwd())
   broadcast('review_state', reviewPayload())
 }
@@ -853,6 +867,7 @@ function scheduleReview() {
 export function reviewTick(chatId) {
   if (SETUP_MODE || !series || !chat || chat.id !== chatId || series.chatId !== chatId) return false
   if (busy || interrupting) return false // другой ход: его конец запланирует проверку заново
+  if (dutyWaitingCheck()) return false // ожидающий ход дежурства раньше круга проверки
   const reason = reviewBlockReason(reviewInput('check'))
   if (reason) { if (!REVIEW_TRANSIENT.has(reason)) endSeries(reason); return false }
   busy = true // занять сразу, до первого await
@@ -985,7 +1000,7 @@ function collectAttention(ws) {
   }
   for (const m of listMorning()) {
     const w = ws.find((x) => x.id === m.workerId)
-    const mtext = m.kind === 'proposal' ? String(m.title || '') : `${m.tool || ''} ${typeof m.args === 'string' ? m.args : JSON.stringify(m.args ?? '')}`.trim()
+    const mtext = (m.kind === 'proposal' ? String(m.title || '') : `${m.tool || ''} ${typeof m.args === 'string' ? m.args : JSON.stringify(m.args ?? '')}`.trim()) + (m.count > 1 ? ` ×${m.count}` : '')
     attention.push({ kind: 'morning', id: m.id, chatId: m.chatId || (w ? (w.parentChatId || null) : null), text: clipText(mtext, 500), phoneAllowed: false })
   }
   return attention
@@ -1111,6 +1126,7 @@ async function phoneTask(msg) {
     phoneSend('notice', msg.chatId, phoneNotice('onlyPhoneChat', lang))
     return
   }
+  if (busy && isDutyTurn()) await interruptDuty() // задание с телефона прерывает ход дежурства
   if (busy && isReviewRound()) await interruptRound() // задание с телефона останавливает круг проверки
   if (busy || phoneStarting || phoneQueue.length > 0) {
     if (phoneQueue.length >= PHONE_QUEUE_MAX) { phoneSend('notice', msg.chatId, phoneNotice('error', lang, { msg: 'queue full' })); return }
@@ -1140,6 +1156,773 @@ function phoneApply() {
 
 function refreshSecrets() {
   refreshSecretCache().catch(() => {})
+}
+
+// ---------- дежурство (непрерывное наблюдение, PRD 2026-12-16) ----------
+// Фаза А: замеры программой без модели. Фаза Б: ход модели 'watch' на каждом тике (решение владельца 15.12).
+// Состояние: <папка дежурства>\.duty\state.json; чат дежурства и папка — settings.dutyChatId / settings.dutyDir.
+const duty = {
+  state: null, stateDir: '', dir: '', parsed: null, watchMtime: 0, watchText: '', sigs: null, waitingWatch: false,
+  phaseAInFlight: false, phaseAAbort: null, tickRunning: false, rotating: false, waitingB: null,
+  recheckTimers: new Set(), recent: new Map(), lastRotCheck: 0, lastStateJson: ''
+}
+const dutyActive = () => !SETUP_MODE && typeof settings.dutyChatId === 'string' && settings.dutyChatId !== ''
+const dcfg = () => dutyCfg(settings)
+const dutyLog = (line) => log('duty: ' + line)
+const isDutyTurn = () => busy && currentTurn?.duty === true
+
+function safeArgs(args) {
+  try { return JSON.parse(redactSecrets(JSON.stringify(args ?? {}))) } catch { return {} }
+}
+
+function watchDefault(name) {
+  try {
+    if (typeof __WATCH_DEFAULTS__ !== 'undefined') return String(__WATCH_DEFAULTS__[name] || '')
+    return fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'defaults', name), 'utf8')
+  } catch (e) {
+    dutyLog('шаблон ' + name + ': ' + (e?.message || e))
+    return ''
+  }
+}
+
+// Создаёт WATCH.md из шаблона (и WATCH.example.md рядом). -> true, если WATCH.md создан сейчас.
+function dutyEnsureWatchFile(dir) {
+  const file = path.join(dir, 'WATCH.md')
+  let created = false
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(file, watchDefault('WATCH.template.md'), 'utf8')
+      created = true
+    }
+    const ex = path.join(dir, 'WATCH.example.md')
+    if (!fs.existsSync(ex)) { const txt = watchDefault('WATCH.example.md'); if (txt) fs.writeFileSync(ex, txt, 'utf8') }
+  } catch (e) { dutyLog('WATCH.md: ' + (e?.message || e)) }
+  return created
+}
+
+function dutyPersist() {
+  if (!duty.state || !duty.stateDir) return
+  try { saveState(duty.stateDir, duty.state) } catch (e) { dutyLog('state.json: ' + (e?.message || e)) }
+}
+
+function dutyEnsureState() {
+  const dir = typeof settings.dutyDir === 'string' ? settings.dutyDir : ''
+  if (!dir) return null
+  if (duty.state && duty.stateDir === dir) return duty.state
+  const st = loadState(dir, { dutyId: settings.dutyId, dutyChatId: settings.dutyChatId })
+  duty.dir = dir
+  duty.stateDir = dir
+  duty.state = st
+  duty.parsed = null
+  st.dutyChatId = settings.dutyChatId
+  if (!st.periodStart) st.periodStart = Date.now()
+  if (!st.lastDigestDate) { const d = new Date(); st.lastDigestDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` } // сводка за день включения не нужна
+  if (st.dutyId && settings.dutyId !== st.dutyId) { settings.dutyId = st.dutyId; saveSettings() }
+  if (st.resetReason) {
+    const t = raiseSys(st, 'sys-state', st.resetReason, Date.now())
+    delete st.resetReason
+    if (t) dutyDeliver([t])
+  }
+  dutyPersist()
+  return st
+}
+
+function dutyChatObj() {
+  const id = settings.dutyChatId
+  if (!id) return null
+  if (chat && chat.id === id) return chat
+  try { return loadChat(id) } catch { return null }
+}
+
+// Строка в чат дежурства. Текущий чат: во время чужого хода — после него; иначе сразу (ход дежурства историю чата не использует).
+function dutyNote(text) {
+  const id = settings.dutyChatId
+  if (!id) return
+  if (chat && chat.id === id) {
+    if (busy && !isDutyTurn()) { pendingNotes.push(text); return }
+    history.push({ role: 'assistant', content: text })
+    persist()
+    broadcast('chat_note', { chatId: id, text })
+    return
+  }
+  chatNote(id, text, true)
+}
+
+function setChatLevel(id, level) {
+  attentionCache.set(id, level)
+  if (chat && chat.id === id) {
+    chat.attention = level
+    if (level === 'normal') endSeries('level changed')
+    persist()
+  } else {
+    try { const c = loadChat(id); c.attention = level; saveChat(c) } catch { /* чата нет */ }
+  }
+  broadcast('chat_attention', { id, level })
+}
+
+// ---------- WATCH.md ----------
+function dutyLoadWatch() {
+  const dir = duty.dir
+  if (!dir) return null
+  const file = path.join(dir, 'WATCH.md')
+  let st = null
+  try { st = fs.statSync(file) } catch { /* файла нет */ }
+  if (!st) { dutyEnsureWatchFile(dir); try { st = fs.statSync(file) } catch { return duty.parsed } }
+  if (duty.parsed && st.mtimeMs === duty.watchMtime) return duty.parsed
+  let text
+  try { text = fs.readFileSync(file, 'utf8') } catch { return duty.parsed }
+  const parsed = parseWatch(text)
+  const sig = checksSignature(parsed.checks)
+  if (duty.parsed && !duty.parsed.isTemplate && !parsed.isTemplate) {
+    const note = watchDiffText(duty.sigs, sig)
+    if (note) dutyNote(note)
+  }
+  duty.parsed = parsed
+  duty.watchMtime = st.mtimeMs
+  duty.watchText = text
+  duty.sigs = sig
+  duty.waitingWatch = parsed.isTemplate
+  return parsed
+}
+
+function dutyWatchCtx(parsed) {
+  const hosts = new Set()
+  const urls = []
+  for (const c of parsed?.checks || []) {
+    if (c.kind === 'ping' || c.kind === 'port') hosts.add(c.host)
+    if (c.kind === 'http') urls.push(c.target)
+  }
+  for (const h of config.sshHosts) { hosts.add(h.alias); hosts.add(h.host) }
+  for (const h of config.winHosts) { hosts.add(h.alias); hosts.add(h.host) }
+  return { dutyDir: duty.dir, hosts: [...hosts].filter(Boolean), urls, sshHosts: config.sshHosts, winHosts: config.winHosts }
+}
+
+// ---------- уведомления ----------
+function dutySend(m) {
+  const cfg = dcfg()
+  const notify = cfg.dutyNotify || {}
+  const text = redactSecrets(`${m.title}\n${m.body}`).slice(0, 1500)
+  if (notify.phone !== false) {
+    if (settings.phoneLinkEnabled === true && typeof settings.phoneChatId === 'string' && settings.phoneChatId) phoneSend('notice', settings.phoneChatId, text)
+    else dutyNotifyFail('телефон: связь выключена, сообщение пропущено: ' + String(m.title).slice(0, 80), false)
+  }
+  if (notify.ntfy !== false && cfg.dutyNtfyTopic) {
+    getSecret('ntfy').catch(() => '').then((token) => sendNtfyWithRetry(
+      { url: cfg.dutyNtfyUrl, topic: cfg.dutyNtfyTopic, token, title: m.title, body: redactSecrets(String(m.body || '')).slice(0, 1500), priority: m.priority, tags: m.tags },
+      {
+        onGiveUp: (r) => dutyNotifyFail('ntfy: не удалось отправить, повторы исчерпаны (' + (r?.error || r?.status || '?') + ')', true),
+        onRetryResult: (r) => { if (r?.ok) duty.ntfyError = null; else if (r && !r.skipped) dutyNotifyFail('ntfy: повтор не удался (' + (r.error || r.status || '?') + ')', true) }
+      }
+    )).then((r) => {
+      if (r?.ok) duty.ntfyError = null
+      else if (r && !r.skipped) dutyNotifyFail('ntfy: ошибка отправки (' + (r.error || r.status || '?') + ')', true)
+    }).catch((e) => dutyNotifyFail('ntfy: ' + (e?.message || e), true))
+  }
+}
+
+// Сбой уведомления: строка в gui.log (dutyLog), заметка в period.jsonl, для ntfy — последняя ошибка в GET /api/duty.
+function dutyNotifyFail(text, isNtfy) {
+  if (isNtfy) duty.ntfyError = String(text).slice(0, 300)
+  dutyLog(text)
+  try { if (duty.dir) appendPeriodLog(duty.dir, { ts: Date.now(), note: text.slice(0, 300) }) } catch { /* ignore */ }
+}
+
+// Сбор переходов одного тика: сообщения уходят один раз в конце тика.
+async function dutyCollecting(fn) {
+  if (duty.collect) return fn()
+  duty.collect = []
+  try { return await fn() } finally {
+    const all = duty.collect
+    duty.collect = null
+    try { dutyDeliver(all) } catch (e) { dutyLog('уведомления: ' + (e?.message || e)) }
+  }
+}
+
+// transitions -> ограничитель, ночь, напоминания -> телефон и ntfy. Возвращает отправленные сообщения.
+function dutyDeliver(transitions, now = Date.now()) {
+  if (duty.collect) { duty.collect.push(...(transitions || []).filter(Boolean)); return [] }
+  const st = duty.state
+  if (!st) return []
+  const plan = planNotifications(st, (transitions || []).filter(Boolean), dcfg(), now)
+  for (const m of plan.send) dutySend(m)
+  return plan.send
+}
+
+// ---------- фаза А ----------
+async function dutyRunPhaseA(checks) {
+  const ac = new AbortController()
+  duty.phaseAAbort = ac
+  const ctx = dutyWatchCtx(duty.parsed)
+  const approved = new Set(Array.isArray(settings.dutyApprovedChecks) ? settings.dutyApprovedChecks : [])
+  try {
+    return await runPhaseA(checks, {
+      exec: (name, args, o) => executeTool(name, args, o.signal, { cwd: o.cwd, track: o.track }),
+      isApproved: (h) => approved.has(h),
+      isAllowedCmd: (kind, host, cmd) => decide(kind === 'ssh' ? 'ssh' : 'remote_ps', { host, command: cmd }, settings.mode, duty.dir, [], 'watch', ctx) === 'allow',
+      signal: ac.signal, now: Date.now(), cwd: duty.dir
+    })
+  } finally { if (duty.phaseAAbort === ac) duty.phaseAAbort = null }
+}
+
+function dutyScheduleRecheck(ids, delayMs) {
+  const h = setTimeout(() => {
+    duty.recheckTimers.delete(h)
+    dutyRecheck(ids).catch((e) => dutyLog('перепроверка: ' + (e?.message || e)))
+  }, delayMs || critRecheckMs(dcfg()))
+  h.unref?.()
+  duty.recheckTimers.add(h)
+}
+
+// Перепроверка crit-замеров через dutyCritRecheckSec: второй результат подряд подтверждает смену.
+async function dutyRecheck(ids) {
+  if (!dutyActive() || !duty.parsed) return
+  if (duty.phaseAInFlight) { dutyScheduleRecheck(ids, 15000); return } // идёт фаза А — не теряем перепроверку, повтор через 15 с
+  const st = duty.state
+  const checks = duty.parsed.checks.filter((c) => ids.includes(c.id))
+  if (!checks.length) return
+  duty.phaseAInFlight = true
+  dutyEmitState()
+  let results
+  try { results = await dutyRunPhaseA(checks) } finally { duty.phaseAInFlight = false }
+  if (!dutyActive() || !st || duty.state !== st) return
+  const now = Date.now()
+  const { transitions } = applyResults(st, results, dcfg(), now, { partial: true })
+  dutyDeliver(transitions, now)
+  try { appendPeriodLog(duty.dir, { ts: now, recheck: true, phaseA: results.map((r) => ({ id: r.id, status: r.status, value: r.value })), turn: null, alerts: transitions.map((t) => `${t.type}:${t.id}:${t.state}`) }) } catch { /* ignore */ }
+  if (transitions.length) dutyNote(tickNoteText(now, tickCounts(results)).replace('Дежурство', 'Дежурство (перепроверка)') + ': ' + results.map((r) => `${r.id} ${r.status}`).join(', '))
+  dutyPersist()
+  dutyEmitState()
+}
+
+// ---------- инструменты duty_* и ход модели ----------
+// «На утро» с ограничителем и слиянием повторов (×N). -> 'added' | 'merged' | 'limit' | 'rejected' | 'resolved'
+function dutyDefer({ kind, tool, args, title, details, evidence }) {
+  const st = duty.state
+  const max = Number(dcfg().dutyMaxDeferredPerPeriod) || 20
+  const key = kind === 'proposal' ? 'proposal|' + normTitle(title) : deferKey(tool, args)
+  if (kind === 'proposal') {
+    if ((st.rejected || []).some((x) => normTitle(x) === normTitle(title))) return 'rejected'
+    const same = listDutyMorning(st.dutyId).find((x) => x.kind === 'proposal' && normTitle(x.title) === normTitle(title))
+    if (same) { updateMorningItem(same.id, { count: (same.count || 1) + 1 }); return 'merged' }
+  }
+  const gate = deferGate(st, key, max)
+  if (gate.action === 'limit') { dutyLog('лимит «На утро»: ' + key); return 'limit' }
+  if (gate.action === 'merge') {
+    if (gate.itemId && updateMorningItem(gate.itemId, { count: gate.count })) return 'merged'
+    return 'resolved' // пункт уже решён владельцем — в этом периоде заново не добавляем (ключ уже учтён в лимите)
+  }
+  const item = kind === 'proposal'
+    ? addMorningItem({ kind: 'proposal', chatId: settings.dutyChatId, dutyId: st.dutyId, title: String(title).trim().slice(0, 200), details: String(details ?? '').slice(0, 4000), evidence: String(evidence ?? '').slice(0, 2000), count: 1 })
+    : addMorningItem({ kind: 'deferred', chatId: settings.dutyChatId, dutyId: st.dutyId, cwd: duty.dir, tool, args, count: 1 })
+  deferBind(st, key, item.id)
+  if (st.digest) st.digest.deferredNew = (st.digest.deferredNew || 0) + 1
+  return 'added'
+}
+
+// duty_fact: сразу в память (центр памяти, иначе memory.md) и в state.digest.facts
+async function dutyFact(a) {
+  const r = addFact(duty.state, a?.text, a?.tags, Date.now())
+  if (r.error) return { error: r.error }
+  if (r.duplicate) return { ok: true, duplicate: true }
+  dutyPersist()
+  let saved = 'memcenter'
+  let w = null
+  try { w = await memWrite({ path: r.file, content: r.content, summary: r.summary }) } catch (e) { w = { error: String(e?.message || e) } }
+  if (!w || w.error) {
+    saved = 'memory.md'
+    try { await executeTool('memory_add', { note: 'Дежурство: ' + r.fact.text }, undefined, { cwd: duty.dir }) } catch (e) { saved = 'failed'; dutyLog('факт не записан: ' + (e?.message || e)) }
+  }
+  return { ok: true, saved }
+}
+
+async function execDutyTool(name, args, tctx) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (!duty.state || tctx.turn.detached) return { error: 'duty is over' }
+  if (name === 'duty_report') {
+    const rep = sanitizeReport(a, (duty.parsed?.obs || []).map((o) => o.id))
+    tctx.report = rep
+    try { writeSummaryFile(duty.dir, rep.summary) } catch (e) { dutyLog('СВОДКА.md: ' + (e?.message || e)) }
+    return { ok: true, accepted: rep.observations.length, dropped: rep.dropped }
+  }
+  if (name === 'duty_propose') {
+    if (!String(a.title ?? '').trim()) return { error: 'title is empty' }
+    const r = dutyDefer({ kind: 'proposal', title: a.title, details: a.details, evidence: a.evidence })
+    dutyPersist()
+    return r === 'added' ? { ok: true, queued: 'morning' } : { ok: true, skipped: r }
+  }
+  if (name === 'duty_fact') return dutyFact(a)
+  return { error: 'unknown tool' }
+}
+
+function detachDuty(turn) {
+  if (turn.detached || turn.settled || currentTurn !== turn) return
+  turn.detached = true
+  abortController = null
+  currentTurn = null
+  curTurnMode = ''
+  setBusy(false)
+}
+
+// Прервать ход дежурства: abort, ожидание STOP_GRACE_MS, затем отсоединение без записи в историю чата.
+async function interruptDuty() {
+  if (!isDutyTurn()) return
+  interrupting = true
+  try {
+    const turn = currentTurn
+    if (abortController) abortController.abort()
+    const t0 = Date.now()
+    while (busy && currentTurn === turn && Date.now() - t0 < STOP_GRACE_MS) await new Promise((r) => setTimeout(r, 25))
+    if (busy && currentTurn === turn) detachDuty(turn)
+  } finally { interrupting = false }
+}
+
+function dutyRearmReview() {
+  try {
+    if (series && chat && series.chatId === chat.id && !busy && !reviewTimer && reviewBlockReason(reviewInput('check')) === '') scheduleReview()
+  } catch { /* ignore */ }
+}
+
+// Ход модели 'watch': свежая история, cwd = папка дежурства, подключение чата дежурства, без logTurn.
+// Вызывающий уже занял busy синхронно.
+async function runDutyModel({ message, conn, label }) {
+  const turn = { settled: false, detached: false, duty: true }
+  const ac = new AbortController()
+  curTurnMode = 'watch'
+  currentTurn = turn
+  abortController = ac
+  const cfg = dcfg()
+  const tctx = { turn, report: null }
+  const calls = []
+  const t0 = Date.now()
+  let timedOut = false
+  const budget = setTimeout(() => { timedOut = true; ac.abort() }, cfg.dutyTickBudgetSec * 1000)
+  const wctx = dutyWatchCtx(duty.parsed)
+  const askConn = dutyPeerConn(dutyChatObj()?.peerId, config.connections)
+  const askHist = []
+  let result = null
+  let error = ''
+  try {
+    result = await runAgentTurn(message, [], {
+      signal: ac.signal,
+      turnMode: 'watch',
+      cwd: duty.dir,
+      origin: 'local',
+      conn,
+      maxToolCalls: 12,
+      dutyPrompt: dutyPromptText({ watchText: duty.watchText, hosts: wctx.hosts }) + (askConn ? '\n\n' + t('prompt.peerDutyAsk') : ''),
+      watchCtx: wctx,
+      extraTools: askConn ? [...DUTY_TOOLS, ASK_COLLEAGUE_TOOL] : DUTY_TOOLS,
+      extraExec: (n, a) => (n === 'ask_colleague' && askConn
+        ? askColleague({ conn: askConn, question: a?.question, history: askHist, signal: ac.signal, base: { cwd: duty.dir, origin: 'local' } })
+        : execDutyTool(n, a, tctx)),
+      onWatchdog: () => log('watchdog: ход дежурства прерван, нет активности ' + (config.turnIdleMs / 1000) + ' с'),
+      onTool: (name, args, id) => { if (!turn.detached) calls.push({ id, name, args: safeArgs(args) }) },
+      onToolResult: (name, r, id) => { const c = calls.find((x) => x.id === id); if (c) c.result = redactSecrets(clip(r)).slice(0, 400) },
+      approve: async (name, args) => {
+        if (ac.signal.aborted || turn.detached) return false
+        if (decide(name, args, settings.mode, duty.dir, settings.allowCommands, 'watch', wctx) === 'allow') return true
+        dutyDefer({ kind: 'deferred', tool: name, args })
+        return 'deferred'
+      }
+    })
+  } catch (e) {
+    error = String(e?.message || e)
+  } finally {
+    clearTimeout(budget)
+    turn.settled = true
+    if (!turn.detached) {
+      abortController = null
+      currentTurn = null
+      curTurnMode = ''
+      setBusy(false)
+      dutyRearmReview()
+    }
+  }
+  return {
+    label, ms: Date.now() - t0, detached: turn.detached, stopped: ac.signal.aborted && !timedOut, timedOut, error,
+    text: result ? String(result.text || '') : '', calls: calls.map((c) => ({ name: c.name, args: c.args, result: c.result })), report: tctx.report
+  }
+}
+
+// Проверка условий и синхронный захват busy. -> { conn } | { skipped }
+async function dutyClaim({ claimed = false, rotating = false } = {}) {
+  const release = () => { if (claimed) setBusy(false) }
+  const dchat = dutyChatObj()
+  if (!dchat || chatLevel(dchat) !== 'duty') { release(); return { skipped: 'not duty chat' } }
+  const conn = getConnection(dchat.connectionId)
+  if (conn?.local !== true) {
+    release()
+    dutyStop('connection is not local', { alert: true })
+    return { skipped: 'not local' }
+  }
+  const health = await llmHealth(conn)
+  if (!dutyActive()) { release(); return { skipped: 'stopped' } }
+  if (health !== 'ok') { release(); return { skipped: 'model down' } }
+  if (!claimed) {
+    if (busy || interrupting || (duty.rotating && !rotating)) return { skipped: 'busy' }
+    busy = true
+  }
+  return { conn }
+}
+
+function dutyTurnView(input, r) {
+  return {
+    input: String(input).slice(0, 3000), ms: r.ms, tool_calls: r.calls, outputs: String(r.text || '').slice(0, 2000),
+    duty_report: r.report ? { observations: r.report.observations, summary: r.report.summary } : null,
+    ...(r.error ? { error: r.error } : {}), ...(r.timedOut ? { timedOut: true } : {}), ...(r.stopped ? { stopped: true } : {})
+  }
+}
+
+// Фаза Б тика. -> { turn, obsTransitions, skipped }
+async function dutyRunB(ctx, { claimed = false } = {}) {
+  const st = duty.state
+  const claim = await dutyClaim({ claimed })
+  if (claim.skipped) {
+    if (claim.skipped === 'model down') dutyDeliver(noteTurnOutcome(st, { modelOk: false }))
+    else if (claim.skipped === 'busy') {
+      noteTurnOutcome(st, { modelOk: true })
+      if (noteSkippedB(st, ctx.transitions.length > 0)) duty.waitingB = ctx
+    }
+    return { skipped: claim.skipped, turn: null, obsTransitions: [] }
+  }
+  st.skipStreak = 0
+  const parsed = duty.parsed
+  const message = buildTurnMessage({
+    summary: readSummaryFile(duty.dir), results: ctx.results, changes: ctx.transitions, alerts: st.openAlerts, obs: parsed.obs,
+    proposed: listDutyMorning(st.dutyId).filter((x) => x.kind === 'proposal').map((x) => x.title), parseErrors: parsed.errors, now: ctx.now
+  })
+  const r = await runDutyModel({ message, conn: claim.conn, label: 'tick' })
+  if (r.detached || r.stopped) return { skipped: 'interrupted', turn: dutyTurnView(message, r), obsTransitions: [] }
+  dutyDeliver(noteTurnOutcome(st, r.error ? { modelOk: false } : { modelOk: true, turned: true, reported: !!r.report }, Date.now()))
+  let obsTransitions = []
+  if (r.report) {
+    obsTransitions = applyObservations(st, r.report.observations, parsed.obs.map((o) => o.id), Date.now(), parsed.obs.filter((o) => o.isAd).map((o) => o.id)).transitions
+    dutyDeliver(obsTransitions)
+  } else if (!r.error) dutyLog('ход без отчёта')
+  return { turn: dutyTurnView(message, r), obsTransitions }
+}
+
+function dutyFinalize(ctx, b, { late = false } = {}) {
+  const st = duty.state
+  if (!st) return
+  const ts = ctx.now
+  const counts = tickCounts(ctx.results)
+  const note = late ? 'ход модели выполнен позже' : b.skipped ? 'ход модели пропущен: ' + b.skipped : ''
+  const details = buildTickDetails({ ts, results: ctx.results, transitions: ctx.transitions, obsTransitions: b.obsTransitions || [], turn: b.turn, parseErrors: ctx.parsed.errors, note })
+  duty.recent.set(ts, details)
+  while (duty.recent.size > 100) duty.recent.delete(duty.recent.keys().next().value)
+  try {
+    appendPeriodLog(duty.dir, {
+      ts, ...(late ? { late: true } : {}), phaseA: ctx.results.map((r) => ({ id: r.id, status: r.status, value: r.value })),
+      turn: b.turn ? { input: b.turn.input, tool_calls: b.turn.tool_calls, outputs: b.turn.outputs, duty_report: b.turn.duty_report } : null,
+      ...(b.skipped ? { skipped: b.skipped } : {}),
+      alerts: [...ctx.transitions, ...(b.obsTransitions || [])].map((t) => `${t.type}:${t.id}:${t.state}`)
+    })
+  } catch (e) { dutyLog('period.jsonl: ' + (e?.message || e)) }
+  dutyNote(late ? tickNoteText(ts, counts) + ' · ход модели позже' + `\n<!--duty:${ts}-->` : tickNoteContent(ts, counts))
+  dutyPersist()
+  broadcast('duty_tick', { chatId: settings.dutyChatId, ts, text: tickNoteText(ts, counts), counts, changes: details.changes.length, skipped: b.skipped || null })
+}
+
+// Ход, ожидавший освобождения программы (>= 3 пропусков подряд и были изменения фазы А).
+function dutyWaitingCheck() {
+  if (!duty.waitingB || busy || interrupting || duty.rotating || duty.tickRunning || !dutyActive()) return false
+  const ctx = duty.waitingB
+  duty.waitingB = null
+  duty.tickRunning = true // busy занимает dutyClaim синхронно уже после проверки модели: сообщение владельца в окне проверки не получит 409
+  ;(async () => {
+    try {
+      await dutyCollecting(async () => {
+        const b = await dutyRunB(ctx)
+        if (b.skipped !== 'busy' && b.skipped !== 'interrupted') dutyFinalize(ctx, b, { late: true })
+      })
+    } catch (e) {
+      dutyLog('отложенный ход: ' + (e?.message || e))
+    } finally { duty.tickRunning = false; dutyEmitState(); dutyRearmReview() }
+  })()
+  return true
+}
+
+// ---------- тик ----------
+async function dutyTick({ manual = false } = {}) {
+  if (!dutyActive() || duty.tickRunning || duty.rotating || duty.phaseAInFlight) return false
+  const st = dutyEnsureState()
+  if (!st) return false
+  const parsed = dutyLoadWatch()
+  if (!parsed) return false
+  if (duty.waitingWatch) { dutyEmitState(); return false }
+  if (st.paused) return false
+  const cfg = dcfg()
+  const intervalMin = Math.min(120, Math.max(2, Number(parsed.intervalMin) || cfg.dutyIntervalMin))
+  if (!manual && !shouldTickNow(st.lastTickAt, Date.now(), intervalMin)) return false
+  duty.tickRunning = true
+  try { await dutyCollecting(() => dutyRunTick(parsed, st, cfg)) } catch (e) { dutyLog('тик: ' + (e?.stack || e)) } finally { duty.tickRunning = false; dutyEmitState() }
+  return true
+}
+
+async function dutyRunTick(parsed, st, cfg) {
+  duty.phaseAInFlight = true
+  dutyEmitState()
+  let results
+  try { results = await dutyRunPhaseA(parsed.checks) } finally { duty.phaseAInFlight = false }
+  if (!dutyActive() || duty.state !== st) return
+  const now = Date.now()
+  const { transitions, recheck } = applyResults(st, results, cfg, now)
+  if (recheck.length) dutyScheduleRecheck(recheck)
+  dutyDeliver(transitions, now)
+  dutyPersist()
+  const ctx = { now, results, transitions, parsed }
+  const b = await dutyRunB(ctx)
+  if (!dutyActive() || duty.state !== st) return
+  dutyFinalize(ctx, b)
+  if (shouldDigest(st, cfg, Date.now())) await dutySendDigest()
+  dutyPersist()
+  await dutyRotateCheck()
+}
+
+async function dutySendDigest() {
+  const st = duty.state
+  const now = Date.now()
+  let text = buildDigest(st, now) + `\nАрхив: ${Math.round(dirSizeBytes(path.join(duty.dir, 'журнал-дежурства')) / 1024)} КБ`
+  // на телефон и в ntfy — только текст программы: без комментария модели и текстов фактов
+  const pushText = buildDigest(st, now, { facts: false }) + `\nАрхив: ${Math.round(dirSizeBytes(path.join(duty.dir, 'журнал-дежурства')) / 1024)} КБ`
+  try {
+    const claim = await dutyClaim()
+    if (!claim.skipped) {
+      const r = await runDutyModel({ message: buildDigestCommentMessage(text), conn: claim.conn, label: 'digest' })
+      if (!r.detached && !r.stopped && !r.error && r.text.trim()) text += '\n\nКомментарий: ' + redactSecrets(r.text.trim()).slice(0, 800)
+    }
+  } catch (e) { dutyLog('комментарий к сводке: ' + (e?.message || e)) }
+  markDigest(st, now)
+  dutyNote(text)
+  dutySend({ title: 'Дежурство: сводка за сутки', body: pushText, priority: 2, tags: ['calendar'] })
+  dutyPersist()
+}
+
+// ---------- смена периода ----------
+async function dutyRotateCheck() {
+  if (!dutyActive() || busy || interrupting || duty.rotating) return false
+  const st = duty.state
+  const dchat = dutyChatObj()
+  if (!st || !dchat) return false
+  const cfg = dcfg()
+  const conn = getConnection(dchat.connectionId)
+  const sizeNow = Date.now() - duty.lastRotCheck > 60000
+  if (sizeNow) duty.lastRotCheck = Date.now()
+  const reason = rotateReason({
+    history: sizeNow ? (chat && chat.id === dchat.id ? history : (dchat.history || [])) : [], contextTokens: conn?.contextTokens,
+    pct: cfg.dutyRotatePct, periodStart: st.periodStart, periodDays: cfg.dutyPeriodDays
+  })
+  if (!reason) return false
+  const r = await rotateDuty(reason)
+  return r.ok
+}
+
+function dutyDateRu(ms) {
+  const d = new Date(ms)
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`
+}
+
+// Шаги 4-5: новый чат -> settings.dutyChatId -> только потом старый чат (attention normal, « · закрыт»).
+function dutyNewChat(summary) {
+  const st = duty.state
+  const oldId = settings.dutyChatId
+  const isCur = Boolean(chat && chat.id === oldId)
+  let old = isCur ? chat : null // открытый в окне чат правим через глобальный chat и persist()
+  if (!old) { try { old = loadChat(oldId) } catch { old = null } }
+  const now = Date.now()
+  const nc = newChat(duty.dir)
+  nc.connectionId = old?.connectionId || ''
+  nc.origin = 'local'
+  nc.attention = 'duty'
+  nc.title = 'Дежурство · ' + dutyDateRu(now)
+  nc.history = [{ role: 'assistant', content: buildFirstMessage({
+    watchText: duty.watchText, summary, alerts: st.openAlerts, date: dutyDateRu(now),
+    morning: listDutyMorning(st.dutyId).map((m) => (m.kind === 'proposal' ? m.title : String(m.tool)) + (m.count > 1 ? ` ×${m.count}` : ''))
+  }) }]
+  if (!saveChat(nc)) throw new Error('новый чат не сохранён')
+  settings.dutyChatId = nc.id
+  saveSettings()
+  st.dutyChatId = nc.id
+  attentionCache.set(nc.id, 'duty')
+  if (old) {
+    try {
+      old.attention = 'normal'
+      if (!String(old.title || '').endsWith(' · закрыт')) old.title = (old.title || 'Дежурство · ' + dutyDateRu(st.periodStart || now)) + ' · закрыт'
+      if (isCur) persist(); else saveChat(old)
+    } catch (e) { dutyLog('старый чат: ' + (e?.message || e)) }
+    attentionCache.set(oldId, 'normal')
+    broadcast('chat_attention', { id: oldId, level: 'normal' })
+  }
+  repointDutyMorning(st.dutyId, nc.id)
+  broadcast('chat_attention', { id: nc.id, level: 'duty' })
+  chatListCache.at = 0
+  return nc.id
+}
+
+async function rotateDuty(reason) {
+  if (!dutyActive() || duty.rotating) return { ok: false, error: 'busy' }
+  const st = dutyEnsureState()
+  if (!st) return { ok: false, error: 'no state' }
+  duty.rotating = true
+  const step = (s) => dutyLog('смена периода (' + reason + '): ' + s)
+  try {
+    const now = Date.now()
+    if (!duty.parsed) dutyLoadWatch()
+    // шаги 1-2: сводка периода и долгие факты ходом watch; не удалось — сводку собирает программа
+    let summary = ''
+    step('1-2 сводка периода')
+    try {
+      const claim = await dutyClaim({ rotating: true })
+      if (!claim.skipped) {
+        const r = await runDutyModel({ message: buildPeriodMessage({ digestText: buildDigest(st, now), alerts: st.openAlerts, prevSummary: readSummaryFile(duty.dir) }), conn: claim.conn, label: 'period' })
+        if (!r.detached && !r.stopped && !r.error && r.text.trim()) summary = redactSecrets(r.text.trim()).slice(0, 3000)
+      } else step('ход модели не выполнен: ' + claim.skipped)
+    } catch (e) { step('ошибка хода: ' + (e?.message || e)) }
+    if (!summary) { summary = programPeriodSummary(st, now); step('сводку собрала программа') }
+    // шаг 3: архив
+    const ar = archivePeriod(duty.dir, st.periodStart, summary, now)
+    if (!ar.ok) { step('архив не записан: ' + ar.error); dutyDeliver([raiseSys(st, 'sys-archive', 'архив не записан: ' + ar.error, now)]) } else { step('архив: ' + (ar.base || 'пусто')); dutyDeliver([clearSys(st, 'sys-archive', now)]) }
+    // шаги 4-5: транзакция
+    let newId = ''
+    try {
+      newId = dutyNewChat(summary)
+    } catch (e) {
+      step('смена не удалась: ' + (e?.message || e))
+      dutyDeliver([raiseSys(st, 'sys-rotate', 'смена периода не удалась: ' + (e?.message || e), now)])
+      dutyPersist()
+      return { ok: false, error: String(e?.message || e), archive: ar.base || null }
+    }
+    dutyDeliver([clearSys(st, 'sys-rotate', now)])
+    st.periodStart = Date.now()
+    st.factsPeriod = { n: 0, items: [] }
+    resetDeferGate(st)
+    st.skipStreak = 0
+    try { writeSummaryFile(duty.dir, summary) } catch { /* ignore */ }
+    step('новый чат ' + newId)
+    dutyPersist()
+    dutyEmitState()
+    return { ok: true, chatId: newId, archive: ar.base || null, reason }
+  } finally { duty.rotating = false }
+}
+
+// ---------- включение, остановка, состояние для окна ----------
+function dutyOtherChat(id) {
+  const d = settings.dutyChatId
+  if (!d || d === id) return null
+  let lvl = 'normal'
+  let title = ''
+  if (chat && chat.id === d) { lvl = chatLevel(); title = chat.title } else { try { const c = loadChat(d); lvl = chatLevel(c); title = c.title } catch { lvl = 'normal' } }
+  if (lvl !== 'duty') { settings.dutyChatId = ''; saveSettings(); return null } // устаревшая запись
+  return { title: title || d }
+}
+
+function dutyEnable(target, dir) {
+  settings.dutyChatId = target.id
+  settings.dutyDir = dir
+  if (!settings.dutyId) settings.dutyId = randomUUID()
+  saveSettings()
+  duty.state = null
+  duty.parsed = null
+  const created = dutyEnsureWatchFile(dir)
+  const st = dutyEnsureState()
+  if (st) { st.dutyChatId = target.id; st.paused = false; dutyPersist() }
+  const watchPath = path.join(dir, 'WATCH.md')
+  dutyNote(created
+    ? `Дежурство включено. Создан ${watchPath} из шаблона: впишите замеры, удалите первую строку с пометкой шаблона и сохраните файл — дежурство начнётся после этого.`
+    : `Дежурство включено. WATCH.md: ${watchPath}`)
+  dutyLoadWatch()
+  dutyEmitState()
+  return { watchPath, watchCreated: created, waitingWatch: duty.waitingWatch }
+}
+
+function dutyStop(reason, { alert = false, keepChat = false } = {}) {
+  const id = settings.dutyChatId
+  if (!id) return false
+  const st = duty.state
+  settings.dutyChatId = ''
+  saveSettings()
+  try { duty.phaseAAbort?.abort() } catch { /* ignore */ }
+  for (const h of duty.recheckTimers) clearTimeout(h)
+  duty.recheckTimers.clear()
+  duty.waitingB = null
+  if (isDutyTurn()) interruptDuty().catch(() => {})
+  if (!keepChat) setChatLevel(id, 'normal')
+  if (st) {
+    st.dutyChatId = null
+    if (alert) dutyDeliver([raiseSys(st, 'sys-stopped', 'дежурство остановлено: ' + reason, Date.now(), 'crit')])
+    dutyPersist()
+  }
+  duty.state = null
+  duty.parsed = null
+  duty.stateDir = ''
+  dutyLog('остановлено: ' + reason)
+  dutyEmitState()
+  return true
+}
+
+function dutyStartup() {
+  if (!dutyActive()) return
+  let lvl = 'normal'
+  try { lvl = attentionOf(settings.dutyChatId) } catch { /* ignore */ }
+  if (lvl !== 'duty' || !settings.dutyDir) { dutyLog('чат дежурства не в уровне duty — сброс'); settings.dutyChatId = ''; saveSettings(); return }
+  dutyEnsureState()
+  dutyLoadWatch()
+  dutyLog('продолжение: чат ' + settings.dutyChatId + ', папка ' + settings.dutyDir)
+}
+
+function dutyPayload() {
+  const active = dutyActive()
+  const st = active ? duty.state : null
+  const parsed = active ? duty.parsed : null
+  const cfg = dcfg()
+  const lastTickAt = st?.lastTickAt || 0
+  const intervalMin = Math.min(120, Math.max(2, Number(parsed?.intervalMin) || cfg.dutyIntervalMin))
+  const checks = (parsed?.checks || []).map((c) => {
+    const e = st?.checks?.[c.id] || {}
+    return {
+      id: c.id, kind: c.kind, severity: c.severity, isAd: !!c.isAd, status: e.state || (e.pending ? 'pending' : 'unknown'), since: e.since || null, last: e.last || null, value: e.value ?? '',
+      pendingHash: e.pending && (c.kind === 'ssh' || c.kind === 'ps') ? approvedHash(c.kind, c.host, c.command) : null
+    }
+  })
+  return {
+    active, paused: Boolean(st?.paused), waitingWatch: active ? duty.waitingWatch : false,
+    chatId: settings.dutyChatId || null, dutyDir: active ? (settings.dutyDir || null) : null,
+    lastTickAt, nextTickAt: active && !st?.paused ? (lastTickAt ? lastTickAt + intervalMin * 60000 : Date.now()) : null,
+    phaseAInFlight: duty.phaseAInFlight, turnRunning: isDutyTurn(), intervalMin,
+    checks,
+    openAlerts: (st?.openAlerts || []).map((a) => ({ id: a.id, kind: a.kind, since: a.since, severity: a.severity, state: a.state, lastText: a.lastText, isAd: !!a.isAd })),
+    parseErrors: parsed?.errors || [],
+    obs: (parsed?.obs || []).map((o) => ({ id: o.id, text: o.text, isAd: !!o.isAd, status: st?.observations?.[o.id]?.last || null })),
+    summary: active && duty.dir ? readSummaryFile(duty.dir) : '',
+    skippedB: st?.skippedB || 0, modelDown: st?.modelDown || 0, noReport: st?.noReport || 0,
+    ntfyError: duty.ntfyError || null
+  }
+}
+
+function dutyCompact() {
+  const p = dutyPayload()
+  return { active: p.active, paused: p.paused, waitingWatch: p.waitingWatch, chatId: p.chatId, phaseAInFlight: p.phaseAInFlight, turnRunning: p.turnRunning, lastTickAt: p.lastTickAt, nextTickAt: p.nextTickAt, openAlerts: p.openAlerts.length, parseErrors: p.parseErrors.length }
+}
+
+function dutyEmitState() {
+  try {
+    const compact = dutyCompact()
+    const j = JSON.stringify(compact)
+    if (j === duty.lastStateJson) return
+    duty.lastStateJson = j
+    broadcast('duty_state', compact)
+  } catch { /* не критично */ }
+}
+
+async function dutyTimer() {
+  if (!dutyActive() || duty.tickRunning || duty.rotating) return
+  const st = dutyEnsureState()
+  if (!st || st.paused) return
+  dutyLoadWatch()
+  if (!duty.waitingWatch && !busy && !interrupting && await dutyRotateCheck()) return
+  await dutyTick()
 }
 
 // ---------- HTTP ----------
@@ -1427,15 +2210,26 @@ async function handle(req, res) {
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         const id = String(body.connectionId ?? '').trim()
         if (id && !config.connections.some((c) => c.id === id)) return json(res, 400, { error: t('ui.badConnection') })
+        const wasDutyChat = chat.id === settings.dutyChatId
         chat.connectionId = id
         if (chatLevel() !== 'normal' && getConnection(id)?.local !== true) { chat.attention = 'normal'; endSeries('level changed'); broadcast('chat_attention', { id: chat.id, level: 'normal' }) }
+        if (wasDutyChat && getConnection(id)?.local !== true) dutyStop('connection is not local', { alert: true, keepChat: true })
         persist()
         return json(res, 200, { ok: true, connectionId: id, attention: chat.attention || 'normal' })
+      }
+      case 'POST /api/chats/peer': {
+        const body = await readBody(req)
+        if (busy) return json(res, 409, { error: t('ui.agentBusy') })
+        const id = String(body.peerId ?? '').trim()
+        if (id && !config.connections.some((c) => c.id === id)) return json(res, 400, { error: t('ui.badConnection') })
+        chat.peerId = id
+        persist()
+        return json(res, 200, { ok: true, peerId: id })
       }
       case 'POST /api/chats/attention': {
         const body = await readBody(req)
         const level = String(body.level ?? '')
-        if (!['normal', 'heightened', 'continuous'].includes(level)) return json(res, 400, { code: 'bad_level', error: t('ui.badField') + ' level' })
+        if (!['normal', 'heightened', 'continuous', 'duty'].includes(level)) return json(res, 400, { code: 'bad_level', error: t('ui.badField') + ' level' })
         const id = String(body.id ?? '')
         const cur = Boolean(chat && chat.id === id)
         let target = chat
@@ -1444,11 +2238,100 @@ async function handle(req, res) {
           const block = attentionBlock(target, cur ? process.cwd() : target.cwd)
           if (block) return json(res, 400, { code: block, error: attentionBlockText(block) })
         }
+        let dutyDirNew = ''
+        if (level === 'duty') {
+          const other = dutyOtherChat(target.id)
+          if (other) return json(res, 409, { code: 'duty_busy', title: other.title, error: tr('В программе уже есть чат дежурства: ', 'There is already a duty chat: ') + other.title })
+          dutyDirNew = cur ? process.cwd() : String(target.cwd || '')
+          let isDir = false
+          try { isDir = fs.statSync(dutyDirNew).isDirectory() } catch { /* нет папки */ }
+          if (!isDir) return json(res, 400, { code: 'bad_dir', error: t('ui.folderNotFound') })
+        }
+        const wasDuty = settings.dutyChatId === target.id
+        if (level === 'duty' && !target.title) target.title = 'Дежурство · ' + dutyDateRu(Date.now())
         target.attention = level
         attentionCache.set(target.id, level)
-        if (cur) { if (level === 'normal') endSeries('level changed'); persist() } else { try { saveChat(target) } catch { /* ignore */ } }
+        if (cur) { if (level === 'normal' || level === 'duty') endSeries('level changed'); persist() } else { try { saveChat(target) } catch { /* ignore */ } }
+        if (wasDuty && level !== 'duty') dutyStop('level changed', { keepChat: true })
+        const dutyInfo = level === 'duty' ? dutyEnable(target, dutyDirNew) : null
         broadcast('chat_attention', { id: target.id, level })
-        return json(res, 200, { ok: true, id: target.id, level })
+        return json(res, 200, { ok: true, id: target.id, level, ...(dutyInfo || {}) })
+      }
+      case 'GET /api/duty': {
+        if (dutyActive()) { try { dutyEnsureState(); dutyLoadWatch() } catch { /* ignore */ } }
+        return json(res, 200, dutyPayload())
+      }
+      case 'GET /api/duty/tick': {
+        const ts = Number(url.searchParams.get('ts'))
+        let d = duty.recent.get(ts)
+        if (!d && duty.dir) {
+          const e = readPeriodTick(duty.dir, ts)
+          if (e) d = { ts, counts: tickCounts(e.phaseA || []), phaseA: e.phaseA || [], changes: e.alerts || [], turn: e.turn || null, parseErrors: [], fromLog: true }
+        }
+        return d ? json(res, 200, d) : json(res, 404, { error: t('ui.notFound') })
+      }
+      case 'POST /api/duty/check-now': {
+        if (!dutyActive()) return json(res, 409, { error: 'not_active' })
+        const st = dutyEnsureState()
+        try { dutyLoadWatch() } catch { /* ignore */ }
+        if (duty.phaseAInFlight || duty.tickRunning || duty.rotating) return json(res, 409, { error: 'phase_a_running' })
+        if (duty.waitingWatch) return json(res, 409, { error: 'waiting_watch' })
+        if (st && st.paused) return json(res, 409, { error: 'paused' })
+        dutyTick({ manual: true }).catch((e) => dutyLog('проверить сейчас: ' + (e?.message || e)))
+        return json(res, 202, { ok: true })
+      }
+      case 'POST /api/duty/pause': {
+        const body = await readBody(req)
+        if (!dutyActive()) return json(res, 409, { error: 'not_active' })
+        const st = dutyEnsureState()
+        if (!st) return json(res, 409, { error: 'not_active' })
+        st.paused = body.paused === true
+        dutyPersist()
+        dutyEmitState()
+        return json(res, 200, { ok: true, paused: st.paused })
+      }
+      case 'POST /api/duty/stop': {
+        return json(res, 200, { ok: dutyStop('stopped by owner') })
+      }
+      case 'POST /api/duty/approve': {
+        const body = await readBody(req)
+        const st = dutyActive() ? dutyEnsureState() : null
+        if (!st || !duty.parsed) return json(res, 409, { error: 'not_active' })
+        const h = String(body.hash ?? '')
+        const known = duty.parsed.checks.some((c) => (c.kind === 'ssh' || c.kind === 'ps') && st.checks?.[c.id]?.pending && approvedHash(c.kind, c.host, c.command) === h)
+        if (!known) return json(res, 404, { error: t('ui.noSuchRequest') })
+        const list = Array.isArray(settings.dutyApprovedChecks) ? settings.dutyApprovedChecks : []
+        if (!list.includes(h)) settings.dutyApprovedChecks = [...list, h].slice(-500)
+        saveSettings()
+        return json(res, 200, { ok: true })
+      }
+      case 'POST /api/duty/rotate': {
+        if (!dutyActive()) return json(res, 409, { error: 'not_active' })
+        // идущий тик (фаза А / ход модели) ждём до 180 с, потом меняем период
+        const waitT0 = Date.now()
+        while ((duty.tickRunning || duty.rotating || duty.phaseAInFlight) && Date.now() - waitT0 < 180000) await new Promise((r) => setTimeout(r, 250))
+        if (!dutyActive()) return json(res, 409, { error: 'not_active' })
+        if (duty.tickRunning || duty.rotating || duty.phaseAInFlight) return json(res, 409, { error: 'tick_running' })
+        if (busy && !isDutyTurn()) return json(res, 409, { error: t('ui.agentBusy') })
+        if (isDutyTurn()) await interruptDuty()
+        const r = await rotateDuty('manual')
+        return json(res, r.ok ? 200 : 500, r)
+      }
+      case 'POST /api/duty/ntfy-test': {
+        const cfg = dcfg()
+        let token = ''
+        try { token = await getSecret('ntfy') } catch { token = '' }
+        const r = await sendNtfy({ url: cfg.dutyNtfyUrl, topic: cfg.dutyNtfyTopic, token, title: 'Local Agent: duty', body: tr('Пробное сообщение дежурства', 'Duty test message'), priority: 3, tags: ['white_check_mark'] })
+        if (r.ok === true) duty.ntfyError = null
+        else if (!r.skipped) dutyNotifyFail('ntfy: тест не удался (' + (r.error || r.status || '?') + ')', true)
+        return json(res, 200, { ok: r.ok === true, ...(r.skipped ? { skipped: true, reason: r.reason } : {}), ...(r.status ? { status: r.status } : {}), ...(r.error ? { error: r.error } : {}) })
+      }
+      case 'POST /api/duty/open-watch': {
+        if (!dutyActive() || !settings.dutyDir) return json(res, 409, { error: 'not_active' })
+        const file = path.join(settings.dutyDir, 'WATCH.md')
+        dutyEnsureWatchFile(settings.dutyDir)
+        if (!NO_WINDOW) { try { spawn('explorer.exe', [file], { detached: true, stdio: 'ignore', windowsHide: false }).unref() } catch (e) { dutyLog('открыть WATCH.md: ' + (e?.message || e)) } }
+        return json(res, 200, { ok: true, path: file })
       }
       case 'GET /api/skills': {
         // ?dirs=<строки> — предпросмотр для ещё не сохранённого списка папок (окно Настроек)
@@ -1470,6 +2353,7 @@ async function handle(req, res) {
           workerConnectionId: typeof settings.workerConnectionId === 'string' ? settings.workerConnectionId : '',
           workerCheckMin: workerCheckMin(),
           attentionBudgetMin: attentionBudgetMin(), attentionMaxRounds: attentionMaxRounds(),
+          ...dutyCfg(settings), dutyChatId: settings.dutyChatId || '', dutyNtfyTokenSet: (await listSecrets()).includes('ntfy'),
           skillDirs: config.skillDirs.join('\n'), disabledSkills: config.disabledSkills, skills: scanSkills()
         })
       }
@@ -1537,6 +2421,12 @@ async function handle(req, res) {
           if (!Number.isFinite(n) || n < 1 || n > 200) return json(res, 400, { error: t('ui.badField') + ' attentionMaxRounds' })
           next.attentionMaxRounds = Math.round(n)
         }
+        for (const k of DUTY_SETTING_KEYS) {
+          if (body[k] === undefined) continue
+          const r = validateDutySetting(k, body[k])
+          if (r.error) return json(res, 400, { error: t('ui.badField') + ' ' + k, detail: r.error })
+          next[k] = r.value
+        }
         if (body.skillDirs !== undefined) {
           if (typeof body.skillDirs !== 'string') return json(res, 400, { error: t('ui.badField') + ' skillDirs' })
           const dirs = normalizeSkillDirs(body.skillDirs)
@@ -1560,7 +2450,7 @@ async function handle(req, res) {
           }
         }
         // 'language' — тоже сохраняемое поле settings.json, иначе выбор языка теряется.
-        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin', 'attentionBudgetMin', 'attentionMaxRounds']) {
+        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin', 'attentionBudgetMin', 'attentionMaxRounds', ...DUTY_SETTING_KEYS]) {
           if (next[k] === undefined) delete settings[k]
           else settings[k] = next[k]
         }
@@ -1573,7 +2463,7 @@ async function handle(req, res) {
         if (autoChanged) setAutostart(settings.autostart)
         applyConnection(settings)
         applyPrompt(settings)
-        return json(res, 200, { ok: true, baseUrl: config.baseUrl, model: config.model, sshKey: config.sshKey, sshUser: config.sshUser, sshHosts: config.sshHosts, winHosts: winHostsView(), hasKey: await hasApiKey(), language: config.language, systemPrompt: config.systemPrompt, toolRules: config.toolRules, behaviourExamples: config.behaviourExamples, phoneRelayUrl: settings.phoneRelayUrl || '', phoneLinkEnabled: settings.phoneLinkEnabled === true, phoneRelayKeySet: await hasPhoneRelayKey() })
+        return json(res, 200, { ok: true, baseUrl: config.baseUrl, model: config.model, sshKey: config.sshKey, sshUser: config.sshUser, sshHosts: config.sshHosts, winHosts: winHostsView(), hasKey: await hasApiKey(), language: config.language, systemPrompt: config.systemPrompt, toolRules: config.toolRules, behaviourExamples: config.behaviourExamples, phoneRelayUrl: settings.phoneRelayUrl || '', phoneLinkEnabled: settings.phoneLinkEnabled === true, phoneRelayKeySet: await hasPhoneRelayKey(), ...dutyCfg(settings) })
       }
       case 'GET /api/phone': {
         if (settings.phoneLinkEnabled === true && settings.phoneRelayUrl && await hasPhoneRelayKey()) { try { await listDevices() } catch { /* релей недоступен: показываем прежний список */ } }
@@ -1657,6 +2547,7 @@ async function handle(req, res) {
         everConnected = true
         noClientsSince = null
         send(res, 'busy', busy)
+        if (dutyActive()) { try { send(res, 'duty_state', dutyCompact()) } catch { /* ignore */ } }
         for (const [id, st] of lastStates) if (st !== 'idle') send(res, 'chat_state', { id, state: st })
         for (const [id, key] of lastCounts) { const c = JSON.parse(key); if (c.working || c.attention || c.doneToday) send(res, 'chat_counts', { id, counts: c }) }
         if (lastAttentionTotal > 0) send(res, 'attention_all', { total: lastAttentionTotal })
@@ -1680,6 +2571,7 @@ async function handle(req, res) {
           images = body.images
         }
         if (!message && images.length === 0) return json(res, 400, { error: t('ui.emptyMessage') })
+        if (busy && isDutyTurn()) await interruptDuty() // сообщение владельца прерывает ход дежурства
         if (busy && isReviewRound()) await interruptRound() // сообщение владельца останавливает круг проверки
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         if (images.length > 0 && !connVision(getConnection(chat.connectionId))) return json(res, 400, { error: t('ui.noVision') })
@@ -1744,6 +2636,7 @@ async function handle(req, res) {
         return json(res, 200, { mode: settings.mode })
       }
       case 'POST /api/stop': {
+        if (isDutyTurn()) { await interruptDuty(); return json(res, 200, { ok: true }) } // «Стоп» останавливает ход дежурства, не само дежурство
         const turn = currentTurn
         endSeries('stopped')
         if (abortController) abortController.abort()
@@ -1769,10 +2662,11 @@ async function handle(req, res) {
         return json(res, 200, { ok: true })
       }
       case 'GET /api/chats/current': {
-        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
+        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', peerId: chat.peerId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
       }
       case 'POST /api/clear':
       case 'POST /api/chats/new': {
+        if (busy && isDutyTurn()) await interruptDuty()
         if (busy && isReviewRound()) await interruptRound()
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         switchTo(newChat(process.cwd()))
@@ -1786,6 +2680,7 @@ async function handle(req, res) {
       }
       case 'POST /api/chats/open': {
         const body = await readBody(req)
+        if (busy && isDutyTurn()) await interruptDuty()
         if (busy && isReviewRound()) await interruptRound()
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         let loaded
@@ -1800,6 +2695,7 @@ async function handle(req, res) {
       }
       case 'POST /api/chats/delete': {
         const body = await readBody(req)
+        if (busy && isDutyTurn()) await interruptDuty()
         if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         const kids = listWorkers().filter((w) => w.parentChatId === body.id)
         const active = kids.filter((w) => ['running', 'waiting', 'paused'].includes(w.status))
@@ -1814,6 +2710,7 @@ async function handle(req, res) {
         } catch {
           return json(res, 400, { error: t('ui.badChatId') })
         }
+        if (body.id === settings.dutyChatId) dutyStop('chat deleted', { keepChat: true })
         unseen.delete(body.id)
         reportChats.delete(body.id)
         checkWaiting.delete(body.id)
@@ -1866,12 +2763,15 @@ function setAutostart(on) {
 }
 
 // ---------- окно ----------
-function openWindow(pathSuffix = '') {
-  if (NO_WINDOW) return
+function windowProfileDir() {
   const found = findAppBrowser()
   const base = path.join(process.env.LOCALAPPDATA || process.env.TEMP || '.', 'local-agent')
-  const profile = path.join(base, found && found.name !== 'edge' ? `window-${found.name}` : 'edge')
-  const name = openAppWindow(URL_BASE + pathSuffix, profile, '1000,800')
+  return path.join(base, found && found.name !== 'edge' ? `window-${found.name}` : 'edge')
+}
+
+function openWindow(pathSuffix = '') {
+  if (NO_WINDOW) return
+  const name = openAppWindow(URL_BASE + pathSuffix, windowProfileDir(), '1000,800')
   log(`окно: браузер ${name}`)
 }
 
@@ -1915,11 +2815,21 @@ if (SETUP_MODE) {
     },
     chatNote: (chatId, text) => chatNote(chatId, text),
     chatReject: (chatId, title) => chatReject(chatId, title),
+    dutyReject: (dutyId, title) => {
+      const st = duty.state
+      if (!st || (dutyId && st.dutyId && st.dutyId !== dutyId) || !String(title ?? '').trim()) return
+      if (!Array.isArray(st.rejected)) st.rejected = []
+      st.rejected.push(String(title).trim().slice(0, 200))
+      if (st.rejected.length > 200) st.rejected.splice(0, st.rejected.length - 200)
+      dutyPersist()
+    },
     getPolicy: () => ({ mode: settings.mode, allowCommands: settings.allowCommands, nightMode: nightSettings() }),
     requestApproval: workerRequestApproval
   })
   resumeAllOnStart()
   startArchiveTimer()
+  try { dutyStartup() } catch (e) { log('дежурство: запуск: ' + (e?.message || e)) }
+  setInterval(() => { dutyTimer().catch((e) => log('дежурство: ' + (e?.message || e))) }, 15000).unref?.()
   setInterval(() => { try { checkWorkersTick() } catch (e) { log('проверка исполнителей: ' + (e?.message || e)) } }, 60000).unref?.()
   if (!NO_WINDOW) {
     try {
@@ -1937,8 +2847,10 @@ if (SETUP_MODE) {
         onNight: (on) => applyNight({ ...nightSettings(), enabled: on === true }),
         onQuit: () => {
           // статусы воркеров остаются на диске: resumeAllOnStart продолжит их при следующем запуске
+          broadcast('shutdown', {})
           try { tray?.stop() } catch { /* ignore */ }
           killAllJobs()
+          if (!NO_WINDOW) closeAppWindows(windowProfileDir())
           setTimeout(() => process.exit(0), 300)
         },
         log
@@ -1958,7 +2870,7 @@ if (SETUP_MODE) {
       const now = Date.now()
       const idle = everConnected ? now - (noClientsSince ?? now) : now - startedAt
       const limit = everConnected ? 15000 : 60000
-      const keepAlive = activeCount() > 0 || listJobs().some((j) => j.status === 'running')
+      const keepAlive = activeCount() > 0 || listJobs().some((j) => j.status === 'running') || dutyActive()
       if (idle >= limit && !keepAlive) { try { tray?.stop() } catch { /* ignore */ } killAllJobs(); process.exit(0) }
     }, 1000).unref?.()
   }

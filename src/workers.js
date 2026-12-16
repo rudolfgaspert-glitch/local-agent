@@ -948,7 +948,7 @@ export async function resolveMorning(itemId, allow) {
     const out = { ok: true, kind, chatId: item.chatId }
     if (kind === 'proposal') {
       if (allow) out.prefill = `Сделай: ${item.title}\n${item.details || ''}`.trimEnd()
-      else { try { hooks.chatReject(item.chatId, item.title) } catch { /* ignore */ } }
+      else if (item.dutyId && typeof hooks.dutyReject === 'function') { try { hooks.dutyReject(item.dutyId, item.title) } catch { /* ignore */ } } else { try { hooks.chatReject(item.chatId, item.title) } catch { /* ignore */ } }
     } else if (allow) {
       const result = await executeTool(item.tool, item.args, undefined, { cwd: item.cwd || process.cwd(), chatId: item.chatId || null })
       const text = `утром разрешено: ${item.tool} → ${clip(result, 300)}`
@@ -1099,4 +1099,28 @@ export function addDeferred({ chatId, cwd, tool, args }) {
   const key = JSON.stringify(args ?? null)
   if (readMorning().some((x) => x.chatId === chatId && x.kind === 'deferred' && x.tool === tool && JSON.stringify(x.args ?? null) === key)) return { added: false }
   return { added: true, item: addMorningItem({ kind: 'deferred', chatId, cwd, tool, args }) }
+}
+
+// Дежурство: пункты «На утро» привязаны к dutyId (постоянный id дежурства), а не к чату.
+export function updateMorningItem(id, patch) {
+  const list = readMorning()
+  const it = list.find((x) => x.id === id)
+  if (!it) return null
+  Object.assign(it, patch)
+  writeMorning(list)
+  try { hooks.emit('morning_update', {}) } catch { /* ignore */ }
+  return it
+}
+
+export function listDutyMorning(dutyId) {
+  return readMorning().filter((x) => x.dutyId && x.dutyId === dutyId)
+}
+
+// После смены чата дежурства пункты переезжают в новый чат.
+export function repointDutyMorning(dutyId, chatId) {
+  const list = readMorning()
+  let n = 0
+  for (const it of list) if (it.dutyId && it.dutyId === dutyId && it.chatId !== chatId) { it.chatId = chatId; n++ }
+  if (n) { writeMorning(list); try { hooks.emit('morning_update', {}) } catch { /* ignore */ } }
+  return n
 }

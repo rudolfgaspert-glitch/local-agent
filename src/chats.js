@@ -25,7 +25,7 @@ function makeId() {
 
 export function newChat(cwd) {
   const now = new Date().toISOString()
-  return { id: makeId(), title: '', created: now, updated: now, cwd: cwd || process.cwd(), history: [], todo: [], connectionId: '' }
+  return { id: makeId(), title: '', created: now, updated: now, cwd: cwd || process.cwd(), history: [], todo: [], connectionId: '', peerId: '' }
 }
 
 export function makeTitle(history) {
@@ -54,6 +54,8 @@ export function loadChat(id) {
   checkId(id)
   const chat = JSON.parse(fs.readFileSync(path.join(chatsDir(), `${id}.json`), 'utf8'))
   if (chat && typeof chat.connectionId !== 'string') chat.connectionId = ''
+  if (chat && typeof chat.peerId !== 'string') chat.peerId = typeof chat.executorId === 'string' ? chat.executorId : ''
+  if (chat) delete chat.executorId
   return chat
 }
 

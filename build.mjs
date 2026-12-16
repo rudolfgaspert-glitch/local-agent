@@ -16,6 +16,12 @@ for (const d of fs.existsSync(path.join(root, 'skills')) ? fs.readdirSync(path.j
   const f = path.join(root, 'skills', d, 'SKILL.md')
   if (fs.existsSync(f)) builtinSkills[d] = fs.readFileSync(f, 'utf8')
 }
+// Шаблоны WATCH.md (дежурство) вшиваются строками: defaults/WATCH.template.md и WATCH.example.md.
+const watchDefaults = {}
+for (const n of ['WATCH.template.md', 'WATCH.example.md']) {
+  const f = path.join(root, 'defaults', n)
+  if (fs.existsSync(f)) watchDefaults[n] = fs.readFileSync(f, 'utf8')
+}
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
 
 
@@ -49,6 +55,7 @@ async function buildProfile(name) {
       __SETUP_HTML__: JSON.stringify(setupHtml),
       __ICON_B64__: JSON.stringify(iconIco.toString('base64')),
       __BUILTIN_SKILLS__: JSON.stringify(builtinSkills),
+      __WATCH_DEFAULTS__: JSON.stringify(watchDefaults),
       __APP_VERSION__: JSON.stringify(version),
       __PROFILE__: JSON.stringify(profile)
     },

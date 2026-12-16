@@ -1,6 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
+import http from 'node:http'
+import https from 'node:https'
+import dns from 'node:dns'
 import { spawn } from 'node:child_process'
 import { config, getWinPass } from './config.js'
 import { reviewEditAllowed } from './policy.js'
@@ -130,7 +133,7 @@ function runPowershell(command, signal, timeoutMs, cwd) {
 }
 
 // decode: необязательная функция Buffer -> string (по умолчанию utf8); cwd: рабочая папка процесса
-function runProcess(exe, args, { timeoutMs, signal, decode, cwd, input } = {}) {
+function runProcess(exe, args, { timeoutMs, signal, decode, cwd, input, track = true } = {}) {
   const hasInput = typeof input === 'string'
   const limit = timeoutMs || config.commandTimeoutMs
   const dec = decode || ((b) => b.toString('utf8'))
@@ -161,7 +164,9 @@ function runProcess(exe, args, { timeoutMs, signal, decode, cwd, input } = {}) {
     let exited = false
     let exitTimer = null
     let killCap = null
-    const tracker = createTracker(child.pid)
+    const tracker = track === false
+      ? { start() {}, stop() {}, async killAll() { try { child.kill() } catch { /* ignore */ } } }
+      : createTracker(child.pid)
     tracker.start()
 
     const collect = (list, chunk, size) => {
@@ -253,10 +258,16 @@ export function parsePing(text) {
     out.lossPercent = Number(m[4])
   }
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  // «Destination host unreachable» / «Заданный узел недоступен» / TTL expired от локальной машины — не ответ цели
+  const bad = lines.filter((l) => /unreachable|недоступен|TTL expired|TTL\s+(?:transit|истек)|время жизни|срок жизни/i.test(l) && !/^(?:statistics|статистика)/i.test(l)).length
+  if (m && bad > 0) {
+    out.received = Math.max(0, out.received - bad)
+    out.lossPercent = out.sent > 0 ? Math.round(((out.sent - out.received) / out.sent) * 100) : 100
+  }
   const last = lines[lines.length - 1] || ''
   const a = /=\s*(\d+)\s*\S*\s*$/.exec(last)
   if (a && (last.match(/=/g) || []).length === 3) out.avgMs = Number(a[1])
-  out.hasReply = /TTL\s*[=:]/i.test(text)
+  out.hasReply = out.received > 0 && lines.some((l) => /TTL\s*[=:]/i.test(l) && !/unreachable|недоступен|expired/i.test(l))
   return out
 }
 
@@ -265,7 +276,7 @@ const pingTool = async ({ host, count }, signal, ctx, base) => {
   let c = Math.floor(Number(count))
   if (!Number.isFinite(c) || c < 1) c = 4
   c = Math.min(c, 20)
-  const r = await runProcess('ping.exe', ['-n', String(c), '-w', '1000', host], { timeoutMs: (c * 2 + 5) * 1000, signal, decode: decodeOem, cwd: base })
+  const r = await runProcess('ping.exe', ['-n', String(c), '-w', '1000', host], { timeoutMs: (c * 2 + 5) * 1000, signal, decode: decodeOem, cwd: base, track: ctx?.track !== false })
   if (r.error) return r
   const p = parsePing(r.stdout)
   const result = {
@@ -310,6 +321,79 @@ const checkPort = ({ host, port, timeout_ms: timeoutMs }, signal) => new Promise
   socket.once('connect', () => finish(true))
   socket.once('error', (err) => finish(false, err.code || String(err.message || err)))
 })
+
+// ---------- http_check ----------
+// Один запрос без редиректов; самоподписанные сертификаты принимаются, cert_days_left считается всегда.
+// expect_ip (внутренний аргумент, модели не показывается): имя разрешается заранее и должно дать этот IP.
+export function httpCheck(args, signal) {
+  return new Promise((resolve) => {
+    let u
+    try { u = new URL(String(args?.url ?? '')) } catch { return resolve({ error: 'url некорректен' }) }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return resolve({ error: 'только http/https' })
+    const method = String(args?.method || 'GET').toUpperCase() === 'HEAD' ? 'HEAD' : 'GET'
+    let tmo = Math.floor(Number(args?.timeout_ms))
+    if (!Number.isFinite(tmo) || tmo < 1) tmo = 5000
+    tmo = Math.min(tmo, 30000)
+    const started = Date.now()
+    const mod = u.protocol === 'https:' ? https : http
+    let settled = false
+    let req = null
+    const finish = (r) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (signal) signal.removeEventListener('abort', onAbort)
+      try { req?.destroy() } catch { /* ignore */ }
+      resolve(r)
+    }
+    const timer = setTimeout(() => finish({ error: 'timeout', ms: Date.now() - started }), tmo)
+    const onAbort = () => finish({ error: 'stopped', ms: Date.now() - started })
+    if (signal) {
+      if (signal.aborted) return onAbort()
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    const host = u.hostname.replace(/^\[|\]$/g, '')
+    const go = (ip) => {
+      if (settled) return
+      const opts = {
+        method, protocol: u.protocol, hostname: host, port: u.port || undefined, path: u.pathname + u.search,
+        headers: { 'user-agent': 'local-agent-duty', accept: '*/*' }, agent: false,
+        lookup: ip ? (h, o, cb) => (o && o.all ? cb(null, [{ address: ip, family: ip.includes(':') ? 6 : 4 }]) : cb(null, ip, ip.includes(':') ? 6 : 4)) : undefined
+      }
+      if (u.protocol === 'https:') { opts.rejectUnauthorized = false; if (!net.isIP(host)) opts.servername = host }
+      req = mod.request(opts, (res) => {
+        let certDays
+        try {
+          const cert = res.socket?.getPeerCertificate?.()
+          if (cert && cert.valid_to) certDays = Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86400000)
+        } catch { /* ignore */ }
+        const status = res.statusCode
+        const chunks = []
+        let bytes = 0
+        res.on('data', (c) => { bytes += c.length; if (chunks.length < 4 && method === 'GET') chunks.push(c) })
+        res.on('error', (e) => finish({ error: e.code || String(e.message || e), ms: Date.now() - started }))
+        res.on('end', () => {
+          const r = { status, ms: Date.now() - started, bytes }
+          if (certDays !== undefined && Number.isFinite(certDays)) r.cert_days_left = certDays
+          if (status >= 300 && status < 400 && res.headers.location) r.location = String(res.headers.location).slice(0, 300)
+          if (!(status >= 200 && status < 400) && method === 'GET') r.body = Buffer.concat(chunks).toString('utf8').slice(0, 300)
+          finish(r)
+        })
+        res.on('close', () => { if (!settled) finish({ status, ms: Date.now() - started, bytes }) })
+      })
+      req.on('error', (e) => finish({ error: e.code || String(e.message || e), ms: Date.now() - started }))
+      req.end()
+    }
+    if (args?.expect_ip) {
+      dns.lookup(host, { family: 0 }, (err, addr) => {
+        if (err) return finish({ error: err.code || String(err.message || err), ms: Date.now() - started })
+        if (addr !== String(args.expect_ip)) return finish({ error: 'dns_mismatch', ip: addr, ms: Date.now() - started })
+        go(addr)
+      })
+    } else go(null)
+  })
+}
+const httpCheckTool = (args, signal) => httpCheck(args, signal)
 
 // ---------- ssh ----------
 const SSH_EXE = 'C:\\WINDOWS\\System32\\OpenSSH\\ssh.exe'
@@ -578,6 +662,22 @@ const baseToolDefinitions = [
   {
     type: 'function',
     function: {
+      name: 'http_check',
+      description: 'Один HTTP-запрос без редиректов (самоподписанные сертификаты принимаются). Пример: http_check {url:"https://192.168.1.10:8090/", method:"GET"}. Возвращает status, ms, bytes, cert_days_left; тело — только первые 300 символов при коде не 2xx/3xx.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'http(s)-адрес.' },
+          method: { type: 'string', enum: ['GET', 'HEAD'], description: 'GET (по умолчанию) или HEAD.' },
+          timeout_ms: { type: 'integer', description: 'Таймаут в мс (по умолчанию 5000, максимум 30000).' }
+        },
+        required: ['url']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'ssh',
       description: 'Выполнить команду по SSH на настроенном хосте. Пример: ssh {host:"<alias>", command:"uptime"}. Только диагностика; ничего не устанавливай на хосты.',
       parameters: {
@@ -683,7 +783,7 @@ const baseToolDefinitions = [
     type: 'function',
     function: {
       name: 'ask_user',
-      description: 'Задать пользователю вопрос с вариантами ответа, когда не хватает выбора (какой хост, какой контейнер). Пример: ask_user {question:"На каком хосте?", options:[".200", ".170"]}. 2–5 вариантов.',
+      description: 'Задать пользователю вопрос с вариантами ответа, когда не хватает выбора (какой хост, какой контейнер). Пример: ask_user {question:"На каком хосте?", options:["host-a", "host-b"]}. 2–5 вариантов.',
       parameters: {
         type: 'object',
         properties: {
@@ -968,6 +1068,7 @@ const implementations = {
   edit_file: editFile,
   ping: pingTool,
   check_port: checkPort,
+  http_check: httpCheckTool,
   ssh: sshTool,
   remote_ps: remotePsTool,
   screen_shot: screenShotTool,

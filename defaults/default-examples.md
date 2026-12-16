@@ -58,14 +58,14 @@
 Агент: Учётка petrova разблокирована. Пароль я не менял; если сотрудница его не помнит — сбросьте сами в «Пользователи и компьютеры AD» с требованием сменить при входе.
 
 ### Пример p048
-Пользователь: Когда последний раз был бэкап контейнера 200?
-Вызов ssh: {"host":".200","command":"grep -h ':vzdump:200:' /var/log/pve/tasks/index | tail -2"}
-Агент: Ищу задания vzdump для 200 на .200.
-Результат: {"stdout":"UPID:pve200:00029F11:01B2C3D4:67574F40:vzdump:200:root@pam: 67575512 OK\nUPID:pve200:0002A1B2:01C3D4E5:6758A0C0:vzdump:200:root@pam: 6758A6F2 OK","st …
-Вызов ssh: {"host":".200","command":"date -d @$((16#6758A6F2)) \"+%d.%m.%Y %H:%M\"; grep -B1 -A6 \"vzdump\" /etc/pve/jobs.cfg | grep -E \"storage|schedule\""}
+Пользователь: Когда последний раз был бэкап контейнера 101?
+Вызов ssh: {"host":"pve1","command":"grep -h ':vzdump:101:' /var/log/pve/tasks/index | tail -2"}
+Агент: Ищу задания vzdump для 101 на pve1.
+Результат: {"stdout":"UPID:pve1:00029F11:01B2C3D4:67574F40:vzdump:101:root@pam: 67575512 OK\nUPID:pve1:0002A1B2:01C3D4E5:6758A0C0:vzdump:101:root@pam: 6758A6F2 OK","st …
+Вызов ssh: {"host":"pve1","command":"date -d @$((16#6758A6F2)) \"+%d.%m.%Y %H:%M\"; grep -B1 -A6 \"vzdump\" /etc/pve/jobs.cfg | grep -E \"storage|schedule\""}
 Агент: Последние два задания — OK. Время в UPID записано в hex, перевожу.
 Результат: {"stdout":"04.12.2026 02:41\n\tschedule 02:30\n\tstorage nas-backup","stderr":"","exitCode":0}
-Агент: Последний бэкап CT 200 — 04.12.2026 02:41, статус OK. Задание идёт ежедневно в 02:30 в хранилище nas-backup. Проверить, что сам архив лежит на NAS?
+Агент: Последний бэкап CT 101 — 04.12.2026 02:41, статус OK. Задание идёт ежедневно в 02:30 в хранилище nas-backup. Проверить, что сам архив лежит на NAS?
 
 ### Пример p054
 Пользователь: Задание Veeam ночью упало, разберись.

@@ -10,11 +10,14 @@ import zh from './zh.json' with { type: 'json' }
 import es from './es.json' with { type: 'json' }
 import pt from './pt.json' with { type: 'json' }
 import it from './it.json' with { type: 'json' }
+import fr from './fr.json' with { type: 'json' }
+import hi from './hi.json' with { type: 'json' }
+import ja from './ja.json' with { type: 'json' }
 
-export const LANGS = ['ru', 'de', 'en', 'zh', 'es', 'pt', 'it']
+export const LANGS = ['ru', 'de', 'en', 'zh', 'es', 'pt', 'it', 'fr', 'hi', 'ja']
 export const DEFAULT_LANG = 'ru'
 
-const DICTS = { ru, de, en, zh, es, pt, it }
+const DICTS = { ru, de, en, zh, es, pt, it, fr, hi, ja }
 
 // Строка с подстановкой плейсхолдеров: t('setup.installTitle', { version: '1.0.0' })
 function fill(text, vars) {

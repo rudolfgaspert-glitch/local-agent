@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import net from 'node:net'
 import { appDataDir } from './config.js'
 
 const SAFE_WORDS = [
@@ -360,10 +361,302 @@ function decideReview(name, args, cwd) {
 }
 const REVIEW_FREE = new Set(['todo', 'use_skill', 'mem_search', 'mem_ls', 'mem_read', 'review_propose', 'review_report'])
 
-export function decide(name, args, mode, cwd, extra = [], turnMode = '') {
+// ---------- режим watch (дежурство): строгий белый список, только allow | ask ----------
+const WATCH_BAD_CHARS = /[*?[\]~$`><;&\r\n\\]/
+const WATCH_DEFAULT_READ_FILES = ['/var/lib/proxmox-monitor/status.json']
+const WATCH_SECRET_PATH = /\/etc\/shadow|\/etc\/gshadow|\/etc\/pve\/priv|(^|\/)root(\/|$)|\.ssh|\/proc\/[^\s/]*\/environ/i
+const WATCH_UNIT_RE = /^[A-Za-z0-9][A-Za-z0-9@._:-]{0,100}$/
+const WATCH_PATTERN_RE = /^[\w .:/=^|()+,@-]*$/
+
+// Разбор строки на сегменты по `|` и слова. Кавычки допустимы только вокруг целого слова.
+// Возвращает массив сегментов (массивы слов) либо null.
+function watchTokenize(cmd) {
+  const segs = [[]]
+  let cur = ''
+  let has = false
+  let q = null
+  const flush = () => { if (has) { segs[segs.length - 1].push(cur); cur = ''; has = false } }
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i]
+    if (q) {
+      cur += ch
+      if (ch === q) {
+        q = null
+        const nx = cmd[i + 1]
+        if (nx !== undefined && !/[\s|]/.test(nx)) return null // склейка: 'a'b
+      }
+    } else if (ch === "'" || ch === '"') {
+      if (has) return null // кавычка внутри слова
+      q = ch; cur += ch; has = true
+    } else if (/\s/.test(ch)) flush()
+    else if (ch === '|') {
+      flush()
+      if (segs[segs.length - 1].length === 0) return null
+      segs.push([])
+    } else { cur += ch; has = true }
+  }
+  if (q) return null
+  flush()
+  if (segs[segs.length - 1].length === 0) return null
+  return segs
+}
+
+const unquote = (w) => (/^(['"]).*\1$/.test(w) && w.length >= 2 ? w.slice(1, -1) : w)
+const natMax = (v, max) => /^\d{1,4}$/.test(v || '') && Number(v) >= 1 && Number(v) <= max
+
+function watchHostOk(h, watchCtx) {
+  const v = String(h || '')
+  if (net.isIP(v)) return true
+  return Array.isArray(watchCtx?.hosts) && watchCtx.hosts.some((x) => String(x).toLowerCase() === v.toLowerCase())
+}
+
+function watchLinuxMain(w, watchCtx) {
+  const [a, b, c] = w
+  const n = w.length
+  const eq = (...xs) => n === xs.length && xs.every((x, i) => w[i] === x)
+  if (eq('uptime') || eq('date') || eq('hostname') || eq('lsblk') || eq('sensors') || eq('nvidia-smi') || eq('pveversion')) return true
+  if (eq('df', '-h') || eq('free', '-m') || eq('uname', '-a') || eq('ss', '-tln') || eq('ss', '-s')) return true
+  if (eq('ip', '-br', 'addr') || eq('ip', '-br', 'link') || eq('ip', 'route')) return true
+  if (eq('zpool', 'status') || eq('zpool', 'status', '-x') || eq('zpool', 'list') || eq('zfs', 'list')) return true
+  if (eq('pct', 'list') || eq('qm', 'list') || eq('pvesm', 'status') || eq('pvecm', 'status')) return true
+  if (eq('top', '-bn1')) return true
+  if ((a === 'pct' || a === 'qm') && b === 'status' && n === 3 && /^\d{1,9}$/.test(c)) return true
+  if (a === 'systemctl') {
+    if (b === 'is-active' && n === 3) return WATCH_UNIT_RE.test(c)
+    if (b === 'status' && n === 4) return (c === '--no-pager' && WATCH_UNIT_RE.test(w[3])) || (w[3] === '--no-pager' && WATCH_UNIT_RE.test(c))
+    if (eq('systemctl', '--failed', '--no-pager')) return true
+    return false
+  }
+  if (a === 'smartctl') return n === 3 && b === '-H' && /^\/dev\/[a-z0-9]+$/.test(c)
+  if (a === 'ping') {
+    if (n !== 4 || b !== '-c' || !natMax(c, 10)) return false
+    return watchHostOk(w[3], watchCtx)
+  }
+  if (a === 'tail') {
+    if (n !== 4 || b !== '-n' || !natMax(c, 500)) return false
+    const f = w[3]
+    return /^\/var\/log\/[\w./-]+$/.test(f) && !f.includes('..')
+  }
+  if (a === 'cat') {
+    if (n !== 2) return false
+    const files = Array.isArray(watchCtx?.readFiles) ? watchCtx.readFiles : WATCH_DEFAULT_READ_FILES
+    return files.includes(b) && !WATCH_SECRET_PATH.test(b) && !b.includes('..')
+  }
+  if (a === 'journalctl') {
+    let noPager = false
+    let bounded = false
+    for (let i = 1; i < n; i += 1) {
+      const x = w[i]
+      if (x === '--no-pager') noPager = true
+      else if (x === '-n') { if (!natMax(w[i + 1], 500)) return false; bounded = true; i += 1 }
+      else if (x === '--since') { if (!/^[\w:.+-]+$/.test(w[i + 1] || '')) return false; bounded = true; i += 1 }
+      else if (/^--since=[\w:.+-]+$/.test(x)) bounded = true
+      else if (x === '-u') { if (!WATCH_UNIT_RE.test(w[i + 1] || '')) return false; i += 1 }
+      else if (x === '-p') { if (!/^[a-z0-9]+$/.test(w[i + 1] || '')) return false; i += 1 }
+      else return false
+    }
+    return noPager && bounded
+  }
+  return false
+}
+
+function watchLinuxFilter(w) {
+  const [a, b] = w
+  const n = w.length
+  if (a === 'head' || a === 'tail') return n === 3 && b === '-n' && natMax(w[2], 500)
+  if (a === 'wc') return n === 2 && b === '-l'
+  if (a === 'sort') return n === 1
+  if (a === 'uniq') return n === 1 || (n === 2 && b === '-c')
+  if (a === 'grep') {
+    const flags = w.slice(1, -1)
+    if (!flags.every((f) => /^-[Eic]+$/.test(f))) return false
+    const pat = unquote(w[n - 1])
+    if (n < 2 || pat.startsWith('-') || !WATCH_PATTERN_RE.test(pat)) return false
+    if (pat === w[n - 1] && /[|()]/.test(pat)) return false // неквотированный шаблон — без метасимволов оболочки
+    return true
+  }
+  return false
+}
+
+export function isWatchLinux(cmd, watchCtx = {}) {
+  if (typeof cmd !== 'string' || !cmd.trim() || cmd.includes('{{secret:')) return false
+  if (WATCH_BAD_CHARS.test(cmd) || /[{}!#]/.test(cmd) || /['"]['"]/.test(cmd) || /[^\x20-\x7e]/.test(cmd)) return false
+  const segs = watchTokenize(cmd)
+  if (!segs) return false
+  if (!segs.every((s) => s.every((x) => !WATCH_SECRET_PATH.test(unquote(x))))) return false
+  if (/^(['"])/.test(segs[0][0])) return false
+  if (!watchLinuxMain(segs[0], watchCtx)) return false
+  return segs.slice(1).every(watchLinuxFilter)
+}
+
+const WATCH_PS_SIMPLE = new Set(['get-service', 'get-printer', 'get-printerport', 'get-printjob', 'get-addomaincontroller',
+  'get-adreplicationfailure', 'get-adreplicationpartnermetadata', 'get-volume', 'test-netconnection', 'resolve-dnsname'])
+const WATCH_PS_FILTERS = new Set(['select-object', 'sort-object', 'measure-object', 'format-table', 'format-list', 'out-string'])
+const WATCH_CIM = new Set(['win32_operatingsystem', 'win32_logicaldisk', 'win32_processor', 'win32_printer', 'win32_service'])
+const WATCH_PS_FORBIDDEN = [
+  /\bForEach(-Object)?\b/i, /(^|\s)%(\s|$)/, /\bInvoke-/i, /-Install\b/i, /-AutoReboot\b/i, /\benv:/i,
+  /\bHKLM:?/i, /\bHKCU:?/i, /Registry::/i, /\bGet-ItemProperty\b/i, /\bGet-Content\b/i, /\bGet-ChildItem\b/i,
+  /\bSelect-String\b/i, /\bGet-BitLocker/i, /\bGet-Credential\b/i, /\bConvertFrom-SecureString\b/i, /\bExport-/i
+]
+const WATCH_PS_PROP_BAD = /pwd|pass|laps|ms-mcs|\*/i
+
+function psParam(args, name) {
+  const i = args.findIndex((x) => x.toLowerCase() === name)
+  return i < 0 ? undefined : (args[i + 1] ?? '')
+}
+
+const WATCH_PS_NET = new Set(['resolve-dnsname', 'test-netconnection', 'test-connection'])
+const WATCH_PS_NUM_PARAMS = new Set(['-count', '-buffersize', '-delay', '-port', '-timeout', '-timeoutseconds', '-maxhops', '-ttl'])
+
+function watchPsMain(w, watchCtx = {}) {
+  const first = w[0].toLowerCase()
+  const args = w.slice(1).map(unquote)
+  const lower = args.map((x) => x.toLowerCase())
+  if (lower.some((x) => /^-[a-z]+:/i.test(x))) return false
+  // цели: IP-литерал или хост из watchCtx.hosts
+  const isNet = WATCH_PS_NET.has(first)
+  for (let i = 0; i < lower.length; i += 1) {
+    const p = lower[i]
+    if (!p.startsWith('-') || p.length < 2) continue
+    const nm = p.slice(1)
+    const hostParam = (nm.length >= 3 && ('computername'.startsWith(nm) || 'server'.startsWith(nm))) || nm === 'cn' ||
+      (isNet && (nm === 'name' || (nm.length >= 3 && 'targetname'.startsWith(nm)) || nm === 'n'))
+    if (hostParam && !watchHostOk(args[i + 1], watchCtx)) return false
+  }
+  if (isNet) {
+    // позиционные токены: значения числовых параметров проверяются как числа, остальные — цели
+    let targets = 0
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i].startsWith('-')) continue
+      if (i > 0 && WATCH_PS_NUM_PARAMS.has(lower[i - 1])) {
+        if (!/^\d+$/.test(args[i])) return false
+        continue
+      }
+      if (!watchHostOk(args[i], watchCtx)) return false
+      targets += 1
+    }
+    const hasNamed = lower.some((p) => p.startsWith('-') && p.length > 1 && (
+      p === '-name' || p === '-n' || (p.length >= 4 && ('computername'.startsWith(p.slice(1)) || 'targetname'.startsWith(p.slice(1))))))
+    if (!args.length || (targets === 0 && !hasNamed)) return false
+  }
+  if (first === 'test-connection') return natMax(psParam(args, '-count'), 10)
+  if (WATCH_PS_SIMPLE.has(first)) return true
+  if (first === 'get-aduser' || first === 'get-adcomputer') {
+    for (let i = 0; i < lower.length; i += 1) {
+      const p = lower[i]
+      if (!p.startsWith('-')) continue
+      const nm = p.slice(1)
+      if (nm.length >= 3 && ('properties'.startsWith(nm) || 'property'.startsWith(nm))) {
+        const v = args[i + 1]
+        if (!v || v.startsWith('-') || WATCH_PS_PROP_BAD.test(v)) return false
+      }
+    }
+    return true
+  }
+  if (first === 'get-winevent' || first === 'get-eventlog') {
+    const v = psParam(args, '-maxevents') ?? psParam(args, '-newest')
+    return natMax(v, 500)
+  }
+  if (first === 'get-psdrive') return (psParam(args, '-psprovider') || '').toLowerCase() === 'filesystem'
+  if (first === 'get-counter') return !lower.includes('-continuous')
+  if (first === 'get-ciminstance') {
+    if (lower.includes('-query')) return false
+    const cls = psParam(args, '-classname') ?? psParam(args, '-class') ?? (args[0] && !args[0].startsWith('-') ? args[0] : undefined)
+    return WATCH_CIM.has(String(cls || '').toLowerCase())
+  }
+  if (first === 'test-connection') return natMax(psParam(args, '-count'), 10)
+  const safeArg = (x) => /^[\w./:-]+$/.test(x)
+  if (first === 'repadmin') return args.length >= 1 && /^\/(replsummary|showrepl)$/i.test(args[0]) && args.slice(1).every(safeArg)
+  if (first === 'dcdiag') return lower.includes('/q') && args.every((x) => /^\/q$/i.test(x) || /^\/test:\w+$/i.test(x) || /^\/s:[\w.-]+$/i.test(x))
+  if (first === 'w32tm') return /^\/query$/i.test(args[0] || '') && args.slice(1).every(safeArg)
+  if (first === 'nltest') return args.length === 1 && /^\/dsgetdc:[\w.-]+$/i.test(args[0])
+  return false
+}
+
+function watchPsFilter(w) {
+  const first = w[0].toLowerCase()
+  if (first === 'where-object') {
+    return w.length === 4 && /^[A-Za-z][\w.]*$/.test(w[1]) && /^-(eq|ne|like|gt|lt)$/i.test(w[2]) && !/^-/.test(w[3]) && w[3] !== '%'
+  }
+  return WATCH_PS_FILTERS.has(first)
+}
+
+export function isWatchPs(cmd, watchCtx = {}) {
+  if (typeof cmd !== 'string' || !cmd.trim() || cmd.includes('{{secret:')) return false
+  if (/[‐-―‘-‟]/.test(cmd)) return false
+  if (/[*?[\]~$`><;&\r\n(){}@]/.test(cmd) || /['"]['"]/.test(cmd)) return false
+  if (/(^|\s)%(\s|$)/.test(cmd) || WATCH_PS_FORBIDDEN.some((re) => re.test(cmd))) return false
+  const segs = watchTokenize(cmd)
+  if (!segs || /^['"]/.test(segs[0][0])) return false
+  if (!watchPsMain(segs[0], watchCtx || {})) return false
+  return segs.slice(1).every(watchPsFilter)
+}
+
+const WATCH_FS = new Set(['read_file', 'list_dir', 'search_files'])
+const WATCH_FREE = new Set(['mem_search', 'mem_ls', 'mem_read', 'duty_report', 'duty_propose', 'duty_fact'])
+
+function within(dir, target) {
+  const rel = path.relative(path.resolve(dir), path.resolve(target))
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+export function normalizeWatchUrl(u) {
+  try {
+    const x = new URL(String(u))
+    if (x.protocol !== 'http:' && x.protocol !== 'https:') return null
+    return x.origin + x.pathname + x.search
+  } catch { return null }
+}
+
+function watchNameIn(list, h) {
+  const v = String(h ?? '').trim().replace(/^\./, '')
+  if (!v || !Array.isArray(list)) return false
+  return list.some((e) => (typeof e === 'string' ? e === v : (e && (e.alias === v || e.host === v))))
+}
+
+function decideWatch(name, args, watchCtx) {
+  const ctx = watchCtx || {}
+  let raw = ''
+  try { raw = JSON.stringify(args ?? {}) } catch { raw = '' }
+  if (raw.includes('{{secret:')) return 'ask'
+  if (WATCH_FREE.has(name)) return 'allow'
+  if (WATCH_FS.has(name)) {
+    if (typeof ctx.dutyDir !== 'string' || !ctx.dutyDir) return 'ask'
+    if (name === 'search_files' && searchArgsUnsafe(args)) return 'ask'
+    const state = path.join(ctx.dutyDir, '.duty')
+    let seen = 0
+    for (const k of PHONE_PATH_KEYS) {
+      const v = args?.[k]
+      if (v === undefined || v === null || v === '') continue
+      if (typeof v !== 'string' || /^~|[%$]/.test(v)) return 'ask'
+      const target = path.resolve(ctx.dutyDir, v)
+      if (!within(ctx.dutyDir, target) || within(state, target)) return 'ask'
+      // рекурсивный поиск от самой папки дежурства или от родителя .duty заденет .duty
+      if (name === 'search_files' && within(target, state)) return 'ask'
+      seen += 1
+    }
+    if (name !== 'list_dir' && seen === 0) return 'ask'
+    return 'allow'
+  }
+  if (name === 'ping' || name === 'check_port') return typeof args?.host === 'string' && watchHostOk(args.host, ctx) ? 'allow' : 'ask'
+  if (name === 'http_check') {
+    const m = String(args?.method || 'GET').toUpperCase()
+    if (m !== 'GET' && m !== 'HEAD') return 'ask'
+    const u = normalizeWatchUrl(args?.url)
+    if (!u || !Array.isArray(ctx.urls)) return 'ask'
+    return ctx.urls.some((x) => normalizeWatchUrl(x) === u) ? 'allow' : 'ask'
+  }
+  if (name === 'ssh') return watchNameIn(ctx.sshHosts, args?.host) && isWatchLinux(args?.command, ctx) ? 'allow' : 'ask'
+  if (name === 'remote_ps') return watchNameIn(ctx.winHosts, args?.host) && isWatchPs(args?.command, ctx) ? 'allow' : 'ask'
+  return 'ask'
+}
+
+export function decide(name, args, mode, cwd, extra = [], turnMode = '', watchCtx = null) {
   if (SCREEN_ACTIONS.has(name)) return 'ask'
+  if (name === 'http_check' && turnMode !== 'watch') return 'ask'
   if (turnMode === 'phone') return decidePhone(name, args, mode, cwd, extra)
   if (turnMode === 'review') return decideReview(name, args, cwd)
+  if (turnMode === 'watch') return decideWatch(name, args, watchCtx)
   if (mode === 'full') return 'allow'
   if (READ_ONLY.has(name)) return 'allow'
   if (mode === 'ask_all') return 'ask'

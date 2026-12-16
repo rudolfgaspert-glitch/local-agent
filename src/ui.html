@@ -127,7 +127,25 @@
   .segb:disabled { opacity: .4; cursor: not-allowed; }
   .segb:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
   .sd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-  .sd-n { background: #8a919e; } .sd-h { background: #e8b13a; } .sd-c { background: #ef5350; }
+  .sd-n { background: #8a919e; } .sd-h { background: #e8b13a; } .sd-c { background: #f08a2e; } .sd-d { background: #ef5350; }
+  .dutyBox { font-size: 12.5px; }
+  .dutyBox table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+  .dutyBox td, .dutyBox th { padding: 2px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; word-break: break-word; }
+  .dutyBox th { color: var(--dim); font-weight: normal; }
+  .dutyBox .dtools { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  .dutyBox .dmsg { color: #ef9a9a; margin: 4px 0; }
+  .dutyBox .dmsg.ok { color: #8bd48b; }
+  .dutyBox .dnote { color: var(--dim); margin: 2px 0; }
+  .dd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: #8a919e; }
+  .dd-ok { background: #4caf50; } .dd-bad { background: #ef5350; } .dd-pending { background: #e8b13a; } .dd-unknown { background: #8a919e; }
+  .dutyTick { cursor: pointer; color: var(--dim); font-size: 12.5px; padding: 3px 8px; }
+  .dutyTick .dthead:hover { color: var(--text); }
+  .dutyTick .dtbody { display: none; margin-top: 4px; color: var(--text); cursor: default; }
+  .dutyTick.open .dtbody { display: block; }
+  .dutyTick .dtbody table { border-collapse: collapse; margin: 3px 0; }
+  .dutyTick .dtbody td, .dutyTick .dtbody th { padding: 1px 8px 1px 0; text-align: left; font-weight: normal; vertical-align: top; }
+  .dutyTick .dtbody pre { white-space: pre-wrap; margin: 2px 0; font-size: 12px; }
+  .dutyNotice { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   @media (max-width: 900px) { .segb .sl { display: none; } .segb { padding: 5px 8px; } }
   .msg.review { align-self: flex-start; background: #1f2a2f; border: 1px solid #2b5b6b; padding: 4px 10px; font-size: 12.5px; }
   .msg.review summary { cursor: pointer; color: var(--dim); }
@@ -141,6 +159,8 @@
   .msg.info { align-self: center; color: var(--dim); background: none; }
   pre.code { position: relative; margin: 6px 0; padding: 10px 12px; background: #0e1013; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font: 13px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; }
   pre.code button { position: absolute; top: 4px; right: 4px; padding: 2px 8px; font-size: 12px; }
+  .speaker-tag { align-self: flex-start; color: var(--dim); font-size: 11.5px; letter-spacing: .02em; margin-top: 4px; }
+  .phase-line { align-self: stretch; color: var(--dim); font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; border-top: 1px dashed var(--border, #444); padding-top: 4px; margin-top: 8px; }
   .think { align-self: flex-start; max-width: 860px; color: var(--dim); font-size: 12.5px; }
   .md-tablewrap { overflow-x: auto; max-width: 100%; margin: 6px 0; }
   .md-table { border-collapse: collapse; }
@@ -218,6 +238,7 @@
   <span class="model" id="model">…</span><span class="ver" id="ver"></span>
   <span><span class="dot" id="dot"></span><span id="llmtext" data-i18n="ui.llmChecking">LLM: проверка…</span></span>
   <label class="sw"><span data-i18n="ui.connChat">Подключение чата</span><select id="chatConn"></select></label>
+  <label class="sw"><span data-i18n="ui.peerChat">Коллега-инженер</span><select id="chatPeer"></select></label>
   <div class="cwd">
     <span style="color:var(--dim)" data-i18n="ui.folder">Папка</span>
     <input type="text" id="cwd" spellcheck="false">
@@ -232,9 +253,10 @@
   </label>
   <span class="sw"><span data-i18n="attention.label">Внимание</span>
     <span id="attLevel" class="seg" role="group" data-i18n-title="attention.label">
-      <button type="button" class="segb" data-level="normal" aria-pressed="true"><i class="sd sd-n"></i><span class="sl" data-i18n="attention.normal">Обычно</span></button>
-      <button type="button" class="segb" data-level="heightened" aria-pressed="false"><i class="sd sd-h"></i><span class="sl" data-i18n="attention.heightened">Усиленное</span></button>
-      <button type="button" class="segb" data-level="continuous" aria-pressed="false"><i class="sd sd-c"></i><span class="sl" data-i18n="attention.continuous">Непрерывное</span></button>
+      <button type="button" id="attBtnNormal" class="segb" data-level="normal" aria-pressed="true"><i class="sd sd-n"></i><span class="sl" data-i18n="attention.normal">Обычное</span></button>
+      <button type="button" id="attBtnHeightened" class="segb" data-level="heightened" aria-pressed="false"><i class="sd sd-h"></i><span class="sl" data-i18n="attention.heightened">Среднее</span></button>
+      <button type="button" id="attBtnContinuous" class="segb" data-level="continuous" aria-pressed="false"><i class="sd sd-c"></i><span class="sl" data-i18n="attention.continuous">Усиленное</span></button>
+      <button type="button" id="attBtnDuty" class="segb" data-level="duty" aria-pressed="false"><i class="sd sd-d"></i><span class="sl" data-i18n="attention.duty">Непрерывное (дежурство)</span></button>
     </span>
   </span>
   <span id="bellWrap"><button id="bell" type="button" data-i18n-title="work.bell" title="Ждут вас">&#128276;<span class="bn" id="bellN" style="display:none">0</span></button><div id="bellMenu"></div></span>
@@ -254,7 +276,8 @@
       <button type="button" class="setMenuItem" data-sec="remote" title="Удалённые узлы" data-i18n-title="ui.secRemote"><span class="mi">🖥️</span><span class="ml" data-i18n="ui.secRemote">Удалённые узлы</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="phone" title="Телефон" data-i18n-title="phone.section"><span class="mi">📱</span><span class="ml" data-i18n="phone.section">Телефон</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="agent" title="Агент" data-i18n-title="ui.secAgent"><span class="mi">🧠</span><span class="ml" data-i18n="ui.secAgent">Агент</span><i class="dot"></i></button>
-      <button type="button" class="setMenuItem" data-sec="skills" title="Навыки" data-i18n-title="ui.skillsSection"><span class="mi">🧩</span><span class="ml" data-i18n="ui.skillsSection">Навыки</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="duty" title="Дежурство" data-i18n-title="duty.section"><span class="mi">🛡</span><span class="ml" data-i18n="duty.section">Дежурство</span><i class="dot"></i></button>
+      <button type="button" class="setMenuItem" data-sec="skills"title="Навыки" data-i18n-title="ui.skillsSection"><span class="mi">🧩</span><span class="ml" data-i18n="ui.skillsSection">Навыки</span><i class="dot"></i></button>
       <button type="button" class="setMenuItem" data-sec="about" title="О программе" data-i18n-title="ui.secAbout"><span class="mi">ℹ️</span><span class="ml" data-i18n="ui.secAbout">О программе</span><i class="dot"></i></button>
     </div>
     <div id="setBody">
@@ -265,6 +288,9 @@
         <option value="de">Deutsch</option>
         <option value="en">English</option>
         <option value="zh">中文</option>
+        <option value="fr">Français</option>
+        <option value="hi">हिन्दी</option>
+        <option value="ja">日本語</option>
 
         <option value="es">Español</option>
 
@@ -328,6 +354,31 @@
     <div class="row" style="justify-content:flex-start;margin-top:6px">
       <button id="setPromptReset" data-i18n="ui.resetDefaults">Сбросить по умолчанию</button>
     </div>
+      </div>
+      <div class="setSec" id="sec-duty" data-sec="duty">
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="duty.section">Дежурство</h3>
+    <div class="hint" style="color:var(--dim);display:block" data-i18n="duty.setHint"></div>
+    <div class="fld"><label data-i18n="duty.setInterval">Период тика, мин</label><input type="number" id="setDutyInterval" min="2" max="120" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setTickBudget">Бюджет тика, сек</label><input type="number" id="setDutyTickBudget" min="30" max="600" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setConfirmTicks">Подтверждений до тревоги</label><input type="number" id="setDutyConfirmTicks" min="1" max="5" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setConfirmCrit">Подтверждений до тревоги (crit)</label><input type="number" id="setDutyConfirmCrit" min="1" max="5" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setCritRecheck">Перепроверка crit, сек</label><input type="number" id="setDutyCritRecheck" min="10" max="600" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setRotatePct">Смена периода при заполнении окна, %</label><input type="number" id="setDutyRotatePct" min="40" max="90" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setPeriodDays">Длина периода, дней</label><input type="number" id="setDutyPeriodDays" min="1" max="30" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setDigestTime">Время сводки (ЧЧ:ММ, пусто = выкл.)</label><input type="text" id="setDutyDigestTime" placeholder="09:00" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setNightHours">Ночные часы (ЧЧ:ММ-ЧЧ:ММ, пусто = выкл.)</label><input type="text" id="setDutyNightHours" placeholder="23:00-07:00" style="width:140px"></div>
+    <div class="fld"><label data-i18n="duty.setMaxAlerts">Макс. тревог в час</label><input type="number" id="setDutyMaxAlerts" min="1" max="200" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setMaxDeferred">Макс. отложенных пунктов за период</label><input type="number" id="setDutyMaxDeferred" min="1" max="200" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setQuietTurn">Тихий ход модели, мин</label><input type="number" id="setDutyQuietTurn" min="2" max="1440" step="1" style="width:100px"></div>
+    <div class="fld"><label data-i18n="duty.setAlertTurn">Ход модели при тревоге, мин</label><input type="number" id="setDutyAlertTurn" min="2" max="120" step="1" style="width:100px"></div>
+    <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="duty.setNotify">Уведомления</h3>
+    <div class="fld"><label class="sw"><input type="checkbox" id="setDutyNotifyPhone"><span data-i18n="duty.setNotifyPhone">На телефон</span></label></div>
+    <div class="fld"><label class="sw"><input type="checkbox" id="setDutyNotifyNtfy"><span data-i18n="duty.setNotifyNtfy">Через ntfy</span></label></div>
+    <div class="fld"><span data-i18n="duty.setNtfyUrl">Адрес ntfy</span><input type="text" id="setDutyNtfyUrl" spellcheck="false" placeholder="https://ntfy.example.com"></div>
+    <div class="fld"><span data-i18n="duty.setNtfyTopic">Тема ntfy (свой топик)</span><input type="text" id="setDutyNtfyTopic" spellcheck="false"></div>
+    <div class="fld"><span data-i18n="duty.setNtfyToken">Токен ntfy (секрет)</span>
+      <div class="row" style="justify-content:flex-start;align-items:center"><input type="password" id="setDutyNtfyToken" autocomplete="off" spellcheck="false"><button id="setDutyNtfyTokenSave" type="button" data-i18n="duty.setNtfyTokenSave">Сохранить токен</button><span id="setDutyNtfyTokenState" style="margin-left:8px;font-size:12px"></span></div></div>
+    <div class="row" style="justify-content:flex-start;margin-top:6px;align-items:center"><button id="setDutyNtfyTest" type="button" data-i18n="duty.setNtfyTest">Отправить пробное</button><span id="setDutyNtfyTestState" style="margin-left:8px;font-size:12px"></span></div>
       </div>
       <div class="setSec" id="sec-skills" data-sec="skills">
     <h3 style="margin:10px 0 4px;font-size:13px" data-i18n="ui.skillsSection">Навыки</h3>
@@ -662,6 +713,7 @@
     busy = v;
     sendBtn.disabled = v;
     $('chatConn').disabled = v;
+    $('chatPeer').disabled = v;
     stopBtn.style.display = v ? '' : 'none';
     $('newChat').disabled = v;
     if (v) {
@@ -681,8 +733,9 @@
 
   // ---- события сервера ----
   var es = null, lost = false;
+  var shuttingDown = false;
   function connectionLost() {
-    if (lost) return;
+    if (lost || shuttingDown) return;
     lost = true;
     $('banner').style.display = 'block';
     setBusy(false);
@@ -773,7 +826,26 @@
     es.addEventListener('mode', function (e) { try { setModeSelect(JSON.parse(e.data).mode); } catch (err) { /* ignore */ } });
     es.addEventListener('chat_state', function () { refreshChats(); });
     es.addEventListener('busy', function (e) { setBusy(JSON.parse(e.data) === true); });
+    es.addEventListener('shutdown', function () { shuttingDown = true; window.close(); });
     es.addEventListener('iteration', function (e) { step = JSON.parse(e.data).iteration; updStatus(); endLive(); });
+    es.addEventListener('speaker', function (e) {
+      try {
+        var sp = JSON.parse(e.data).speaker;
+        var stick = atBottom();
+        endLive();
+        feed.appendChild(div('speaker-tag', I(sp === 'engineer' ? 'ui.peerEngineer' : 'ui.peerLogic')));
+        if (stick) scroll();
+      } catch (err) { /* ignore */ }
+    });
+    es.addEventListener('phase', function (e) {
+      try {
+        var ph = JSON.parse(e.data).phase;
+        var stick = atBottom();
+        endLive();
+        feed.appendChild(div('phase-line', I('ui.phase' + String(ph).charAt(0).toUpperCase() + String(ph).slice(1))));
+        if (stick) scroll();
+      } catch (err) { /* ignore */ }
+    });
     es.addEventListener('delta', function (e) {
       var d = JSON.parse(e.data);
       var stick = atBottom();
@@ -869,6 +941,14 @@
       refreshChats();
     });
     es.addEventListener('chat_opened', function () { loadCurrent(); });
+    es.addEventListener('duty_state', function () { schedulePollDuty(); });
+    es.addEventListener('duty_tick', function (e) {
+      try {
+        var d = JSON.parse(e.data);
+        if (d.chatId === currentId && d.text && !feed.querySelector('[data-duty-ts="' + d.ts + '"]')) add(renderDutyTick(d.text, d.ts));
+      } catch (err) { /* ignore */ }
+      schedulePollDuty();
+    });
     es.addEventListener('ask_answered', function (e) {
       var d = JSON.parse(e.data);
       var f = askCards[d.id];
@@ -1061,8 +1141,29 @@
       var heavy = lv !== 'normal';
       b.setAttribute('aria-pressed', lv === attLevel ? 'true' : 'false');
       b.disabled = heavy && !!blk;
-      b.title = (heavy && blk) ? I(blk) : I('attention.' + lv);
+      b.title = (heavy && blk) ? I(blk) : I('attention.tip_' + lv);
     });
+    renderPanel(true);
+  }
+  // Блокировки, которые делают тяжёлые уровни недоступными для чата (duty_busy зависит не от чата — не блокирует).
+  var attBlockCodes = ['not_local', 'phone_chat', 'forbidden_cwd'];
+  function dutyErrText(d) {
+    var code = d && d.code;
+    if (code === 'duty_busy') return I('duty.busy', { title: d.title || '' });
+    if (code === 'not_local') return I('attention.blockNotLocal');
+    if (code === 'phone_chat') return I('attention.blockPhone');
+    if (code === 'bad_dir') return I('duty.badDir');
+    return (d && d.error) || '';
+  }
+  function showWatchNotice(d) {
+    var box = div('msg info dutyNotice');
+    box.appendChild(document.createTextNode(I(d.watchCreated ? 'duty.watchCreated' : 'duty.waitingWatch') + (d.watchPath ? ' (' + d.watchPath + ')' : '')));
+    var ob = document.createElement('button');
+    ob.id = 'dutyOpenWatchNotice';
+    ob.textContent = I('duty.openWatch');
+    ob.onclick = function () { api('/api/duty/open-watch').then(function (r) { if (r.status !== 200) add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); }); };
+    box.appendChild(ob);
+    add(box, true);
   }
   Array.prototype.forEach.call($('attLevel').querySelectorAll('.segb'), function (b) {
     b.onclick = function () {
@@ -1071,12 +1172,16 @@
       var prev = attLevel;
       renderAttention(v);
       api('/api/chats/attention', { id: currentId, level: v }).then(function (r) {
-        if (r.status === 200) { refreshChats(); }
+        if (r.status === 200) {
+          refreshChats();
+          if (v === 'duty' && r.data && (r.data.watchCreated || r.data.waitingWatch)) showWatchNotice(r.data);
+          pollDuty();
+        }
         else {
           attLevel = prev;
-          if (r.data && r.data.code && r.data.code !== 'bad_level') attBlock = r.data.code;
+          if (r.data && attBlockCodes.indexOf(r.data.code) >= 0) attBlock = r.data.code;
           renderAttention();
-          add(div('msg err', I('attention.setFailed') + ': ' + ((r.data && r.data.error) || r.status)));
+          add(div('msg err', I('attention.setFailed') + ': ' + dutyErrText(r.data || {}) + (r.status && !(r.data && r.data.code) ? ' ' + r.status : '')), true);
         }
       });
     };
@@ -1091,10 +1196,10 @@
       var sd = stateDot(reviewRun[c.id] ? 'working' : c.state);
       if (sd) tt.appendChild(sd);
       tt.appendChild(div('tt', c.title));
-      if (c.attention === 'heightened' || c.attention === 'continuous') {
+      if (c.attention === 'heightened' || c.attention === 'continuous' || c.attention === 'duty') {
         var ai = document.createElement('span');
         ai.className = 'att';
-        ai.textContent = c.attention === 'continuous' ? '\u267e' : '\ud83d\udc41';
+        ai.textContent = c.attention === 'duty' ? '\ud83d\udee1' : (c.attention === 'continuous' ? '\u267e' : '\ud83d\udc41');
         ai.title = I('attention.label') + ': ' + I('attention.' + c.attention);
         tt.appendChild(ai);
       }
@@ -1179,7 +1284,9 @@
         else if (/^\s*\[review\]\s/.test(uc)) { reviewN++; add(renderReview(uc.replace(/^\s*\[review\]\s/, ''), reviewN)); }
         else add(userMsg(uc, pics));
       } else if (m.role === 'assistant') {
-        if (m.content) add(renderAgent(m.content));
+        var dm = typeof m.content === 'string' ? DUTY_TS_RE.exec(m.content) : null;
+        if (dm) add(renderDutyTick(m.content, dm[1]));
+        else if (m.content) add(renderAgent(m.content));
         (m.tool_calls || []).forEach(function (tc) {
           var args = {};
           try { args = JSON.parse(tc.function.arguments); } catch (e) {}
@@ -1201,6 +1308,7 @@
       renderPlan(c.todo || []);
       if (c.cwd) $('cwd').value = c.cwd;
       chatConnId = c.connectionId || '';
+      chatPeerId = c.peerId || '';
       if (c.reviewState && c.reviewState.chatId) reviewRun[c.reviewState.chatId] = c.reviewState.running === true;
       refreshChatConn();
       pendingShown = {};
@@ -1283,7 +1391,7 @@
     var row = div('row');
     var isProp = it.kind === 'proposal';
     if (isProp) {
-      card.appendChild(div('mt', I('attention.proposal') + ': ' + (it.title || '')));
+      card.appendChild(div('mt', I('attention.proposal') + ': ' + (it.title || '') + (it.dutyId && it.count > 1 ? ' ×' + it.count : '')));
       if (it.details) {
         var dt = document.createElement('details');
         var sm = document.createElement('summary'); sm.textContent = I('attention.details');
@@ -1299,7 +1407,7 @@
         card.appendChild(ev);
       }
     } else {
-      card.appendChild(div('', I('attention.folder') + ': ' + (it.cwd || '') + ' \u00b7 ' + it.tool));
+      card.appendChild(div('', I('attention.folder') + ': ' + (it.cwd || '') + ' \u00b7 ' + it.tool + (it.dutyId && it.count > 1 ? ' \u00d7' + it.count : '')));
       card.appendChild(div('mw', String(argsLine(it.tool, it.args || {})).slice(0, 200)));
     }
     function mk(label, allow, cls) {
@@ -1346,6 +1454,214 @@
   }
   function pollAttAll() {
     return fetch('/api/attention-all').then(function (r) { return r.json(); }).then(function (d) { attAll = { total: d.total || 0, items: d.items || [] }; renderBell(); }).catch(function () {});
+  }
+  // ---- дежурство ----
+  var dutyFull = null, dutyMsg = null, dutyPollTimer = null;
+  var DUTY_TS_RE = /\n?<!--duty:(\d+)-->\s*$/;
+  function pollDuty() {
+    return fetch('/api/duty').then(function (r) { return r.json(); }).then(function (d) {
+      if (d && typeof d === 'object' && d.checks !== undefined) { dutyFull = d; renderPanel(); renderBell(); }
+    }).catch(function () {});
+  }
+  function schedulePollDuty() {
+    if (dutyPollTimer) return;
+    dutyPollTimer = setTimeout(function () { dutyPollTimer = null; pollDuty(); }, 400);
+  }
+  function dutyVisible() {
+    return !!dutyFull && (dutyFull.active === true || dutyFull.waitingWatch === true || (!!dutyFull.chatId && dutyFull.chatId === currentId));
+  }
+  function dutyAlerts() { return (dutyFull && dutyFull.active && dutyFull.openAlerts) || []; }
+  function fmtT(v) {
+    if (v == null || v === '') return '—';
+    var d = new Date(typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v);
+    if (isNaN(d.getTime())) return '—';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    var t = p(d.getHours()) + ':' + p(d.getMinutes());
+    return d.toDateString() === new Date().toDateString() ? t : p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + t;
+  }
+  function shortStr(x, n) {
+    var s = typeof x === 'string' ? x : (x == null ? '' : JSON.stringify(x));
+    return s.length > n ? s.slice(0, n) + '…' : s;
+  }
+  function dutyDot(status) {
+    var s = document.createElement('i');
+    s.className = 'dd dd-' + (status === 'ok' || status === 'bad' || status === 'pending' ? status : 'unknown');
+    s.title = I('duty.st_' + (status || 'unknown'));
+    return s;
+  }
+  function dutyTable(head, rows) {
+    var t = document.createElement('table');
+    var tr = document.createElement('tr');
+    head.forEach(function (h) { var th = document.createElement('th'); th.textContent = h; tr.appendChild(th); });
+    t.appendChild(tr);
+    rows.forEach(function (r) {
+      var row = document.createElement('tr');
+      r.forEach(function (c) {
+        var td = document.createElement('td');
+        if (c && c.nodeType) td.appendChild(c); else td.textContent = c == null ? '' : String(c);
+        row.appendChild(td);
+      });
+      t.appendChild(row);
+    });
+    return t;
+  }
+  function dutyErr(r) {
+    var d = r.data || {};
+    var k = 'duty.err.' + (d.error || '');
+    if (d.error && T[k] != null) return I(k);
+    return String(d.error || r.status);
+  }
+  function dutyAct(path, body, okKey) {
+    return api(path, body).then(function (r) {
+      if (r.status === 200 || r.status === 202) dutyMsg = okKey ? { ok: true, text: I(okKey) } : null;
+      else dutyMsg = { ok: false, text: dutyErr(r) };
+      return pollDuty().then(function () { renderPanel(true); return r; });
+    });
+  }
+  function dutyBtn(id, label, fn, disabled) {
+    var b = document.createElement('button');
+    b.id = id; b.type = 'button'; b.textContent = label; b.disabled = !!disabled;
+    b.onclick = fn;
+    return b;
+  }
+  function renderDutyPanel(box) {
+    var d = dutyFull || {};
+    var root = div('dutyBox');
+    root.id = 'dutyPanel';
+    var st = d.waitingWatch ? 'duty.stWaiting' : (!d.active ? 'duty.stOff' : (d.paused ? 'duty.stPaused' : 'duty.stActive'));
+    root.appendChild(div('dnote', I(st) + (d.intervalMin ? ' · ' + I('duty.interval', { n: d.intervalMin }) : '')));
+    if (d.active) {
+      var nt = div('dnote', I('duty.nextTick') + ': ' + (d.paused ? '—' : fmtT(d.nextTickAt)) + ' · ' + I('duty.lastTick') + ': ' + fmtT(d.lastTickAt));
+      nt.id = 'dutyNextTick';
+      root.appendChild(nt);
+    }
+    var flags = [];
+    if (d.phaseAInFlight) flags.push(I('duty.flagPhaseA'));
+    if (d.turnRunning) flags.push(I('duty.flagTurn'));
+    if (d.modelDown) flags.push(I('duty.flagModelDown'));
+    if (d.noReport) flags.push(I('duty.flagNoReport'));
+    if (d.skippedB) flags.push(I('duty.flagSkippedB'));
+    if (flags.length) root.appendChild(div('dnote', flags.join(' · ')));
+    if (dutyMsg) { var mm = div('dmsg' + (dutyMsg.ok ? ' ok' : ''), dutyMsg.text); mm.id = 'dutyMsg'; root.appendChild(mm); }
+    var tools = div('dtools');
+    tools.appendChild(dutyBtn('dutyCheckNow', I('duty.checkNow'), function () { dutyAct('/api/duty/check-now', {}, 'duty.checkStarted'); }, !d.active));
+    tools.appendChild(dutyBtn('dutyPause', I(d.paused ? 'duty.resume' : 'duty.pause'), function () { dutyAct('/api/duty/pause', { paused: !d.paused }); }, !d.active));
+    tools.appendChild(dutyBtn('dutyStop', I('duty.stop'), function () {
+      if (!confirm(I('duty.stopConfirm'))) return;
+      dutyAct('/api/duty/stop', {}).then(function () { refreshChats(); loadCurrent(); });
+    }, !d.active && !d.waitingWatch));
+    var rb = dutyBtn('dutyRotate', I('duty.rotate'), function () {
+      if (!confirm(I('duty.rotateConfirm'))) return;
+      dutyAct('/api/duty/rotate', {}, 'duty.rotated').then(function () { loadCurrent(); });
+    }, !d.active);
+    rb.title = I('duty.rotateTip');
+    tools.appendChild(rb);
+    tools.appendChild(dutyBtn('dutyOpenWatch', I('duty.openWatch'), function () { dutyAct('/api/duty/open-watch', {}); }, !d.active));
+    root.appendChild(tools);
+
+    var checks = d.checks || [];
+    root.appendChild(div('wgt', I('duty.checks') + ' · ' + checks.length));
+    if (checks.length) {
+      var ct = dutyTable([I('duty.colId'), I('duty.colStatus'), I('duty.colSince'), I('duty.colValue')], checks.map(function (c) {
+        var idc = document.createElement('span'); idc.textContent = c.id; idc.title = (c.kind || '') + (c.severity ? ' · ' + c.severity : '');
+        var stc = document.createElement('span'); stc.appendChild(dutyDot(c.status)); stc.appendChild(document.createTextNode(I('duty.st_' + (c.status || 'unknown'))));
+        var val = c.value != null && c.value !== '' ? c.value : c.last;
+        return [idc, stc, fmtT(c.since), shortStr(val, 80)];
+      }));
+      ct.id = 'dutyChecks';
+      root.appendChild(ct);
+    } else root.appendChild(div('wempty', I('work.empty')));
+
+    var alerts = d.openAlerts || [];
+    root.appendChild(div('wgt', I('duty.alerts') + ' · ' + alerts.length));
+    alerts.forEach(function (a) {
+      root.appendChild(div('dnote', '⚠ ' + (a.severity ? a.severity + ' · ' : '') + a.id + ' · ' + fmtT(a.since) + (a.lastText ? ' · ' + shortStr(a.lastText, 160) : '')));
+    });
+
+    var perr = d.parseErrors || [];
+    if (perr.length) {
+      root.appendChild(div('wgt', I('duty.parseErrors') + ' · ' + perr.length));
+      perr.forEach(function (e) { root.appendChild(div('dmsg', (e.line != null ? I('duty.line') + ' ' + e.line + ': ' : '') + (e.msg || ''))); });
+    }
+
+    var pend = checks.filter(function (c) { return !!c.pendingHash; });
+    if (pend.length) {
+      root.appendChild(div('wgt', I('duty.needPerm') + ' · ' + pend.length));
+      root.appendChild(div('dnote', I('duty.needPermHint')));
+      pend.forEach(function (c) {
+        var row = div('dnote');
+        row.appendChild(document.createTextNode(c.id + ' '));
+        var ab = dutyBtn('dutyApprove_' + c.id, I('duty.approve'), function () {
+          ab.disabled = true;
+          dutyAct('/api/duty/approve', { hash: c.pendingHash }, 'duty.approved');
+        }, false);
+        ab.className = 'dutyApprove';
+        ab.setAttribute('data-hash', c.pendingHash);
+        row.appendChild(ab);
+        root.appendChild(row);
+      });
+    }
+    box.appendChild(root);
+  }
+  // Строка тика в чате: свёрнута, по клику подгружает подробности.
+  function fillDutyTick(body, d) {
+    body.innerHTML = '';
+    if (!d || d.archived) { body.appendChild(div('', I('duty.tickArchived'))); return; }
+    if (d.note) body.appendChild(div('', String(d.note)));
+    var a = d.phaseA || [];
+    if (a.length) body.appendChild(dutyTable([I('duty.colId'), I('duty.colStatus'), I('duty.colValue')], a.map(function (c) {
+      var sc = document.createElement('span'); sc.appendChild(dutyDot(c.status)); sc.appendChild(document.createTextNode(c.severity ? c.severity : ''));
+      return [c.id, sc, shortStr(c.value, 80)];
+    })));
+    var ch = d.changes || [];
+    if (ch.length) {
+      body.appendChild(div('', I('duty.tickChanges')));
+      ch.forEach(function (c) { body.appendChild(div('', '• ' + [c.type, c.id, c.state, c.severity].filter(Boolean).join(' · ') + (c.text ? ': ' + shortStr(c.text, 200) : ''))); });
+    }
+    (d.parseErrors || []).forEach(function (e) { body.appendChild(div('dmsg', I('duty.line') + ' ' + (e.line != null ? e.line : '?') + ': ' + (e.msg || ''))); });
+    var t = d.turn;
+    if (t) {
+      var flags = [];
+      if (t.error) flags.push(I('duty.tickError') + ': ' + shortStr(t.error, 120));
+      if (t.timedOut) flags.push(I('duty.tickTimedOut'));
+      if (t.stopped) flags.push(I('duty.tickStopped'));
+      body.appendChild(div('', I('duty.tickTurn') + (t.ms != null ? ' · ' + Math.round(t.ms / 100) / 10 + ' ' + I('duty.secShort') : '') + (flags.length ? ' · ' + flags.join(' · ') : '')));
+      if (t.input) { var pi = document.createElement('pre'); pi.textContent = shortStr(t.input, 1200); body.appendChild(pi); }
+      (t.tool_calls || []).forEach(function (tc) {
+        body.appendChild(div('', '→ ' + tc.name + ' ' + shortStr(tc.args, 160)));
+        if (tc.result != null && tc.result !== '') { var pr = document.createElement('pre'); pr.textContent = shortStr(tc.result, 400); body.appendChild(pr); }
+      });
+      (Array.isArray(t.outputs) ? t.outputs : (t.outputs ? [t.outputs] : [])).forEach(function (o) { var po = document.createElement('pre'); po.textContent = shortStr(o, 800); body.appendChild(po); });
+      var rep = t.duty_report;
+      if (rep) {
+        if (rep.summary) body.appendChild(div('', I('duty.tickSummary') + ': ' + shortStr(rep.summary, 400)));
+        var obs = Array.isArray(rep.observations) ? rep.observations : (rep.observations ? [rep.observations] : []);
+        obs.forEach(function (o) { body.appendChild(div('', '• ' + shortStr(o && o.text ? o.text : o, 300))); });
+      }
+    }
+    if (!body.firstChild) body.appendChild(div('', I('work.empty')));
+  }
+  function renderDutyTick(text, ts) {
+    var first = String(text || '').replace(DUTY_TS_RE, '').split('\n')[0];
+    var box = div('msg dutyTick');
+    box.setAttribute('data-duty-ts', String(ts));
+    var head = div('dthead', '▸ ' + first);
+    var body = div('dtbody');
+    var loaded = false;
+    head.onclick = function () {
+      var open = box.classList.toggle('open');
+      head.textContent = (open ? '▾ ' : '▸ ') + first;
+      if (open && !loaded) {
+        loaded = true;
+        body.textContent = '…';
+        fetch('/api/duty/tick?ts=' + encodeURIComponent(ts)).then(function (r) { return r.status === 404 ? { archived: true } : r.json(); })
+          .then(function (d) { fillDutyTick(body, d); })
+          .catch(function (e) { loaded = false; body.textContent = I('ui.error') + ' ' + e.message; });
+      }
+    };
+    box.appendChild(head);
+    box.appendChild(body);
+    return box;
   }
   // ---- окно исполнителя ----
   function msgText(m) {
@@ -1427,7 +1743,7 @@
   function pollJobs() {
     return fetch('/api/jobs' + (showHid ? '?all=1' : '')).then(function (r) { return r.json(); }).then(function (d) { jobsList = d.jobs || []; renderPanel(); }).catch(function () {});
   }
-  pollJobs(); pollAttAll();
+  pollJobs(); pollAttAll(); pollDuty();
   setInterval(pollJobs, 3000);
   setInterval(pollAttAll, 10000);
 
@@ -1514,16 +1830,21 @@
     var cid = currentId;
     var ws = curWorkers(), js = curJobs(), ms = morningOfChat(cid);
     var wsAct = ws.filter(function (w) { return !w.archived; });
-    var sig = JSON.stringify([cid, wTab, panelOpen, showHid, archOpen, ws, js.map(function (j) { return [j.id, j.status, j.title, j.hidden, j.endedAt, !!jobOpen[j.id]]; }), ms.map(function (m) { return m.id; }), T['work.panelTitle']]);
+    var sig = JSON.stringify([cid, wTab, panelOpen, showHid, archOpen, ws, js.map(function (j) { return [j.id, j.status, j.title, j.hidden, j.endedAt, !!jobOpen[j.id]]; }), ms.map(function (m) { return m.id; }), T['work.panelTitle'], dutyFull, dutyMsg]);
     if (!force && sig === lastSig) return;
     lastSig = sig;
     var chat = chatsData.filter(function (c) { return c.id === cid; })[0];
     $('wTitle').textContent = I('work.panelTitle', { title: chat ? chat.title : '' });
     var tabs = $('wTabs');
     tabs.innerHTML = '';
-    [['workers', 'work.tabWorkers', wsAct.length], ['jobs', 'work.tabJobs', js.length], ['morning', 'work.tabMorning', ms.length]].forEach(function (t) {
+    var tabDefs = [['workers', 'work.tabWorkers', wsAct.length], ['jobs', 'work.tabJobs', js.length], ['morning', 'work.tabMorning', ms.length]];
+    var dVis = dutyVisible();
+    if (dVis) tabDefs.push(['duty', 'duty.tab', (dutyFull.openAlerts || []).length]);
+    else if (wTab === 'duty') wTab = 'workers';
+    tabDefs.forEach(function (t) {
       var b = document.createElement('button');
       b.textContent = I(t[1]) + (t[2] ? ' ' + t[2] : '');
+      if (t[0] === 'duty') b.id = 'dutyTab';
       if (wTab === t[0]) b.className = 'on';
       b.onclick = function () { wTab = t[0]; renderPanel(true); };
       tabs.appendChild(b);
@@ -1573,6 +1894,8 @@
       box.appendChild(jt);
       if (!js.length) box.appendChild(div('wempty', I('work.empty')));
       js.forEach(function (j) { box.appendChild(jobRow(j)); });
+    } else if (wTab === 'duty') {
+      renderDutyPanel(box);
     } else {
       if (!ms.length) box.appendChild(div('wempty', I('work.empty')));
       ms.forEach(function (it) { box.appendChild(morningCard(it)); });
@@ -1584,7 +1907,7 @@
   var bellKinds = { ask: '?', approve: '\ud83d\udd12', morning: '\ud83c\udf19', worker: '\u2699', job: '\u25b6' };
   var bellTabs = { morning: 'morning', worker: 'workers', job: 'jobs' };
   function renderBell() {
-    var n = attAll.total || 0;
+    var n = (attAll.total || 0) + dutyAlerts().length;
     $('bellN').textContent = String(n);
     $('bellN').style.display = n ? '' : 'none';
     if ($('bellMenu').classList.contains('open')) renderBellMenu();
@@ -1593,7 +1916,16 @@
     var m = $('bellMenu');
     m.innerHTML = '';
     var items = attAll.items || [];
-    if (!items.length) { m.appendChild(div('bg', I('work.empty'))); return; }
+    var dAl = dutyAlerts();
+    if (!items.length && !dAl.length) { m.appendChild(div('bg', I('work.empty'))); return; }
+    if (dAl.length) {
+      m.appendChild(div('bg', '🛡 ' + I('duty.bellGroup') + ' · ' + dAl.length));
+      dAl.forEach(function (a) {
+        var dr = div('bi', '⚠ ' + (a.severity ? a.severity + ' · ' : '') + a.id + (a.lastText ? ': ' + shortStr(a.lastText, 100) : ''));
+        dr.onclick = function () { $('bellMenu').classList.remove('open'); openChatTab(dutyFull.chatId || currentId, 'duty'); };
+        m.appendChild(dr);
+      });
+    }
     var order = [], by = {};
     items.forEach(function (it) {
       var k = it.chatId || '';
@@ -1664,7 +1996,7 @@
 
   // ---- настройки подключения ----
   var conns = [], activeRef = null;
-  var connData = { connections: [], activeConnection: '' }, chatConnId = '';
+  var connData = { connections: [], activeConnection: '' }, chatConnId = '', chatPeerId = '';
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -1684,6 +2016,20 @@
     });
     sel.value = cur;
     sel.disabled = busy;
+    var ex = $('chatPeer');
+    ex.innerHTML = '';
+    var none = document.createElement('option');
+    none.value = '';
+    none.textContent = I('ui.execNone');
+    ex.appendChild(none);
+    connData.connections.forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.id;
+      o.textContent = c.name + ' \u2014 ' + c.model;
+      ex.appendChild(o);
+    });
+    ex.value = chatPeerId;
+    ex.disabled = busy;
   }
   function refreshChatConn() {
     return fetch('/api/connections').then(function (r) { return r.json(); }).then(function (d) {
@@ -1695,6 +2041,13 @@
     var v = $('chatConn').value;
     api('/api/chats/connection', { connectionId: v }).then(function (r) {
       if (r.status === 200) { chatConnId = v; if (r.data && r.data.attention) { attLevel = r.data.attention; renderAttention(attLevel); } loadCurrent(); poll(); }
+      else { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); renderConnSelect(); }
+    });
+  };
+  $('chatPeer').onchange = function () {
+    var v = $('chatPeer').value;
+    api('/api/chats/peer', { peerId: v }).then(function (r) {
+      if (r.status === 200) { chatPeerId = v; }
       else { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); renderConnSelect(); }
     });
   };
@@ -1838,7 +2191,7 @@
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); });
   }
-  var secKeys = ['general', 'conns', 'workers', 'remote', 'phone', 'agent', 'skills', 'about'];
+  var secKeys = ['general', 'conns', 'workers', 'remote', 'phone', 'agent', 'duty', 'skills', 'about'];
   function showSection(id) {
     if (secKeys.indexOf(id) < 0) id = 'general';
     Array.prototype.forEach.call(document.querySelectorAll('#setBody .setSec'), function (e) { e.classList.toggle('on', e.getAttribute('data-sec') === id); });
@@ -1887,6 +2240,17 @@
       $('setAttBudget').value = (typeof s.attentionBudgetMin === 'number') ? s.attentionBudgetMin : 120;
       $('setAttRounds').value = (typeof s.attentionMaxRounds === 'number') ? s.attentionMaxRounds : 20;
       $('setWorkerCheck').value = (typeof s.workerCheckMin === 'number') ? s.workerCheckMin : 10;
+      DUTY_NUM_FIELDS.forEach(function (f) { $(f[1]).value = (typeof s[f[0]] === 'number') ? s[f[0]] : ''; });
+      $('setDutyDigestTime').value = s.dutyDigestTime == null ? '' : s.dutyDigestTime;
+      $('setDutyNightHours').value = s.dutyNightHours == null ? '' : s.dutyNightHours;
+      var dn = s.dutyNotify || {};
+      $('setDutyNotifyPhone').checked = dn.phone !== false;
+      $('setDutyNotifyNtfy').checked = dn.ntfy !== false;
+      $('setDutyNtfyUrl').value = s.dutyNtfyUrl || '';
+      $('setDutyNtfyTopic').value = s.dutyNtfyTopic || '';
+      $('setDutyNtfyToken').value = '';
+      setDutyTokenState(s.dutyNtfyTokenSet === true);
+      $('setDutyNtfyTestState').textContent = '';
       fetch('/api/night').then(function (r) { return r.json(); }).then(function (n) {
         $('setNight').checked = n.enabled === true; $('setNightFrom').value = n.from || '23:00'; $('setNightTo').value = n.to || '07:00';
       }).catch(function () {});
@@ -2189,6 +2553,40 @@
       });
     }).catch(function () {});
   }
+  var DUTY_NUM_FIELDS = [
+    ['dutyIntervalMin', 'setDutyInterval'], ['dutyTickBudgetSec', 'setDutyTickBudget'], ['dutyConfirmTicks', 'setDutyConfirmTicks'],
+    ['dutyConfirmCrit', 'setDutyConfirmCrit'], ['dutyCritRecheckSec', 'setDutyCritRecheck'], ['dutyRotatePct', 'setDutyRotatePct'],
+    ['dutyPeriodDays', 'setDutyPeriodDays'], ['dutyMaxAlertsPerHour', 'setDutyMaxAlerts'], ['dutyMaxDeferredPerPeriod', 'setDutyMaxDeferred'],
+    ['dutyQuietTurnMin', 'setDutyQuietTurn'], ['dutyAlertTurnMin', 'setDutyAlertTurn']
+  ];
+  function setDutyTokenState(on) {
+    $('setDutyNtfyTokenState').textContent = on ? I('duty.tokenSet') : I('duty.tokenNotSet');
+    $('setDutyNtfyTokenState').style.color = on ? 'var(--ok, #6c6)' : 'var(--dim)';
+  }
+  // токен ntfy — секрет с именем «ntfy» в том же хранилище, что и секреты телефона; значение не показывается
+  $('setDutyNtfyTokenSave').onclick = function () {
+    var v = $('setDutyNtfyToken').value;
+    if (!v) { $('setDutyNtfyTokenState').textContent = I('phone.secEmpty'); return; }
+    postJson('/api/phone/secrets', { name: 'ntfy', value: v }).then(function (r) {
+      $('setDutyNtfyToken').value = '';
+      if (!r.ok) { $('setDutyNtfyTokenState').textContent = r.data.error || I('ui.saveFailed'); return; }
+      setDutyTokenState(true);
+    }).catch(function (e) { $('setDutyNtfyToken').value = ''; $('setDutyNtfyTokenState').textContent = I('ui.error') + ' ' + e.message; });
+  };
+  // «Отправить пробное»: сервер берёт сохранённые настройки, поэтому сначала сохраняем адрес и тему
+  $('setDutyNtfyTest').onclick = function () {
+    var st = $('setDutyNtfyTestState');
+    st.style.color = 'var(--dim)'; st.textContent = '…';
+    postJson('/api/settings', { dutyNtfyUrl: $('setDutyNtfyUrl').value.trim(), dutyNtfyTopic: $('setDutyNtfyTopic').value.trim() }).then(function (sr) {
+      if (!sr.ok) { st.style.color = '#ef9a9a'; st.textContent = sr.data.error || I('ui.saveFailed'); return; }
+      return postJson('/api/duty/ntfy-test', {}).then(function (r) {
+        var d = r.data || {};
+        if (d.ok) { st.style.color = 'var(--ok, #6c6)'; st.textContent = I('duty.ntfyOk'); }
+        else if (d.skipped) { st.style.color = '#ef9a9a'; st.textContent = I(d.reason === 'url' ? 'duty.ntfySkipUrl' : 'duty.ntfySkipTopic'); }
+        else { st.style.color = '#ef9a9a'; st.textContent = I('duty.ntfyFail') + ': ' + (d.error || d.status || r.data.error || ''); }
+      });
+    }).catch(function (e) { st.style.color = '#ef9a9a'; st.textContent = I('ui.error') + ' ' + e.message; });
+  };
   $('setPhoneSecAdd').onclick = function () {
     var name = $('setPhoneSecName').value.trim(), value = $('setPhoneSecValue').value;
     if (!name || !value) { phoneMsg(I('phone.secEmpty'), 'err'); return; }
@@ -2214,8 +2612,17 @@
       attentionBudgetMin: Math.min(1440, Math.max(1, Math.floor(Number($('setAttBudget').value)) || 120)),
       attentionMaxRounds: Math.min(200, Math.max(1, Math.floor(Number($('setAttRounds').value)) || 20)),
       phoneRelayUrl: $('setPhoneRelayUrl').value.trim(),
-      phoneLinkEnabled: $('setPhoneEnabled').checked
+      phoneLinkEnabled: $('setPhoneEnabled').checked,
+      dutyDigestTime: $('setDutyDigestTime').value.trim(),
+      dutyNightHours: $('setDutyNightHours').value.trim(),
+      dutyNotify: { phone: $('setDutyNotifyPhone').checked, ntfy: $('setDutyNotifyNtfy').checked },
+      dutyNtfyUrl: $('setDutyNtfyUrl').value.trim(),
+      dutyNtfyTopic: $('setDutyNtfyTopic').value.trim()
     };
+    DUTY_NUM_FIELDS.forEach(function (f) {
+      var raw = $(f[1]).value;
+      if (raw !== '' && isFinite(Number(raw))) body[f[0]] = Number(raw);
+    });
     var list = conns.map(function (c) {
       var o = { id: c.id || undefined, name: c.name, baseUrl: c.baseUrl, model: c.model, contextTokens: c.contextTokens || undefined, dailyLimit: c.dailyLimit };
       if (typeof c.vision === 'boolean') o.vision = c.vision;

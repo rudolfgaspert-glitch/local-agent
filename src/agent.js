@@ -33,12 +33,41 @@ const PHONE_NO_APPROVE = new Set(['todo', 'ask_user', 'use_skill', 'mem_search',
 const REVIEW_NO_APPROVE = new Set(['todo', 'use_skill', 'mem_search', 'mem_ls', 'mem_read', 'review_propose', 'review_report'])
 const REVIEW_EXTRA = new Set(['review_propose', 'review_report'])
 const REVIEW_HIDDEN = /^(worker_|job_|screen_|phone_)/
+// Дежурство (turnMode 'watch'): явный белый список инструментов, без отката к другим режимам.
+export const WATCH_TOOLS = new Set(['read_file', 'list_dir', 'search_files', 'ping', 'check_port', 'http_check', 'ssh', 'remote_ps', 'mem_search', 'mem_ls', 'mem_read'])
+export const WATCH_EXTRA = new Set(['duty_report', 'duty_propose', 'duty_fact', 'ask_colleague'])
+const WATCH_NO_APPROVE = new Set(['mem_search', 'mem_ls', 'mem_read'])
+const WATCH_DEFAULT_MAX_CALLS = 12
 const APPROVAL_TOOLS =new Set(['run_command', 'write_file', 'edit_file', 'ssh', 'remote_ps', 'memory_add', 'memory_remove', 'mem_write', 'job_start', 'job_stop', 'screen_click', 'screen_type', 'screen_key', 'phone_send', 'phone_note'])
+
+// Коллеги (src/peer-flow.js): режим только чтения (opts.readOnly) — без APPROVAL_TOOLS, фоновых задач, экрана и телефона;
+// opts.noTools — ход без инструментов вообще. См. docs/prd/2026-12-16-local-agent-peer-flow.md.
+const READ_HIDDEN = /^(worker_|job_|screen_|phone_)/
+export function readOnlyDefs(defs) {
+  return (defs || []).filter((x) => { const n = x?.function?.name || ''; return !APPROVAL_TOOLS.has(n) && !READ_HIDDEN.test(n) && n !== 'http_check' })
+}
 
 // Системный промпт запроса к модели. Порядок блоков: промпт → правила выбора инструментов →
 // строка языка → образцы поведения → SSH-хосты → сеть пользователя → память.
 // Пустое поле настроек = значение по умолчанию (встроенный промпт, правила, образцы).
 // Результат уходит в messages[0] = { role: 'system', content: buildSystemPrompt() } (см. runTurn).
+// Системный текст хода дежурства: встроенные правила + текст дежурства + хосты; без навыков, центра памяти и memory.md.
+export function buildWatchPrompt(dutyPrompt = '') {
+  const parts = [config.systemPrompt.trim() || builtInPrompt()]
+  const rules = config.toolRules.trim()
+  parts.push(rules ? `${rules}\n\n${languageLine()}` : defaultToolRules())
+  if (config.sshHosts.length > 0) {
+    const list = config.sshHosts.map((h) => `${h.alias} → ${h.host}`).join(', ')
+    parts.push(`${t('ui.sshRule')} (${list})${t('ui.sshRuleBody')}`)
+  }
+  if (config.winHosts.length > 0) {
+    parts.push(t('ui.remoteWinRule', { list: config.winHosts.map((h) => `${h.alias} -> ${h.host}`).join(', ') }))
+  }
+  if (config.networkHint) parts.push(`${t('ui.userNetwork')} ${config.networkHint}`)
+  if (dutyPrompt) parts.push(String(dutyPrompt))
+  return parts.filter(Boolean).join('\n\n')
+}
+
 export function buildSystemPrompt(extra = '') {
   const parts = [config.systemPrompt.trim() || builtInPrompt()]
   // Правила: свои или по умолчанию. В значениях по умолчанию плейсхолдер {langLine} уже заменён
@@ -93,7 +122,7 @@ export async function runAgentTurn(userMessage, history, optsOrOnIteration, lega
     onTool: (n, a, id) => { busyTools += 1; touch(); base.onTool?.(n, a, id) },
     onToolResult: (n, r, id) => { busyTools = Math.max(0, busyTools - 1); touch(); base.onToolResult?.(n, r, id) },
     approve: base.approve
-      ? async (n, a) => { busyTools += 1; try { return await base.approve(n, a) } finally { busyTools = Math.max(0, busyTools - 1); touch() } }
+      ? async (n, a, meta) => { busyTools += 1; try { return await base.approve(n, a, meta) } finally { busyTools = Math.max(0, busyTools - 1); touch() } }
       : undefined,
     askUser: base.askUser
       ? async (q, o, t) => { busyTools += 1; try { return await base.askUser(q, o, t) } finally { busyTools = Math.max(0, busyTools - 1); touch() } }
@@ -109,7 +138,7 @@ export async function runAgentTurn(userMessage, history, optsOrOnIteration, lega
     }
   }, poll)
   try {
-    try { await ensureBrief() } catch { /* центр памяти не должен ломать ход */ }
+    if (base.turnMode !== 'watch') try { await ensureBrief() } catch { /* центр памяти не должен ломать ход */ }
     const result = await runTurn(userMessage, history, opts)
     if (fired) {
       const text = t('ui.interrupted', { sec: Math.round(idleMs / 1000) })
@@ -161,17 +190,28 @@ export function sanitizeHistory(history) {
 
 const BAD_ARGS_ERROR = 'invalid JSON in tool arguments (probably cut off). Send the call again with shorter content; for big files write in parts (write_file then edit_file / append).'
 
+function clip(v, n) { return typeof v === 'string' ? v.slice(0, n) : (v == null ? '' : String(v).slice(0, n)) }
+
 async function runTurn(userMessage, history, opts) {
   const { onIteration, onTool, onToolResult, onDelta, approve, signal } = opts
   const isReview = opts.turnMode === 'review'
-  const ctx = { askUser: opts.askUser, onTodo: opts.onTodo, cwd: opts.cwd, vision: connVision(opts.conn || getConnection('')) }
+  const isWatch = opts.turnMode === 'watch'
+  const maxToolCalls = Number.isFinite(opts.maxToolCalls) && opts.maxToolCalls > 0 ? Math.floor(opts.maxToolCalls) : (isWatch ? WATCH_DEFAULT_MAX_CALLS : Infinity)
+  let toolCallCount = 0
+  const systemPrompt = () => (typeof opts.systemPromptOverride === 'string' && opts.systemPromptOverride ? opts.systemPromptOverride : isWatch ? buildWatchPrompt(opts.dutyPrompt) : buildSystemPrompt(opts.systemExtra))
+  const curConn = () => opts.conn
+  const readOnly = opts.readOnly === true
+  const noTools = opts.noTools === true
+  const readNames = readOnly ? new Set(readOnlyDefs(getToolDefinitions()).map((x) => x.function.name)) : null
+  const ctx = { askUser: opts.askUser, onTodo: opts.onTodo, cwd: opts.cwd, vision: connVision(curConn() || getConnection('')) }
   if (isReview) { ctx.turnMode = 'review'; ctx.reviewBackup = opts.reviewBackup }
   let screenActions = 0
   // круг проверки: без исполнителей, фоновых задач, экрана и телефона; из дополнительных — только review_*
-  const extraTools = (Array.isArray(opts.extraTools) ? opts.extraTools : []).filter((x) => !isReview || REVIEW_EXTRA.has(x?.function?.name))
+  const extraTools = (Array.isArray(opts.extraTools) ? opts.extraTools : []).filter((x) => (!isReview || REVIEW_EXTRA.has(x?.function?.name)) && (!isWatch || WATCH_EXTRA.has(x?.function?.name)))
   const extraNames = new Set(extraTools.map((x) => x?.function?.name))
-  const baseDefs = () => (isReview ? getToolDefinitions().filter((x) => !REVIEW_HIDDEN.test(x?.function?.name || '')) : getToolDefinitions())
-  const toolDefs = () => (extraTools.length ? [...baseDefs(), ...extraTools] : baseDefs())
+  const baseDefs = () => (readOnly ? readOnlyDefs(getToolDefinitions()) : isWatch ? getToolDefinitions().filter((x) => WATCH_TOOLS.has(x?.function?.name)) : isReview ? getToolDefinitions().filter((x) => x?.function?.name !== 'http_check' && !REVIEW_HIDDEN.test(x?.function?.name || '')) : getToolDefinitions().filter((x) => x?.function?.name !== 'http_check'))
+  const mainDefs = () => baseDefs()
+  const toolDefs = () => noTools ? null : (extraTools.length ? [...mainDefs(), ...extraTools] : mainDefs())
   const stopped = (reasoning, iterations) => ({ text: t('ui.stopping'), reasoning, iterations })
 
   history.push({ role: 'user', content: userMessage })
@@ -183,12 +223,12 @@ async function runTurn(userMessage, history, opts) {
     if (typeof onIteration === 'function') onIteration(iteration)
 
     sanitizeHistory(history)
-    const messagesWithSystem = [{ role: 'system', content: buildSystemPrompt(opts.systemExtra) }, ...history]
+    const messagesWithSystem = [{ role: 'system', content: systemPrompt() }, ...history]
     let response
     try {
       response = typeof onDelta === 'function'
-        ? await chatCompletionStream(messagesWithSystem, toolDefs(), signal, onDelta, opts.conn)
-        : await chatCompletion(messagesWithSystem, toolDefs(), signal, opts.conn)
+        ? await chatCompletionStream(messagesWithSystem, toolDefs(), signal, onDelta, curConn())
+        : await chatCompletion(messagesWithSystem, toolDefs(), signal, curConn())
     } catch (err) {
       if (signal?.aborted) {
         const partial = typeof err?.partialText === 'string' ? err.partialText : ''
@@ -241,12 +281,27 @@ async function runTurn(userMessage, history, opts) {
         let result
         let allowed = true
         const isExtra = extraNames.has(name) && typeof opts.extraExec === 'function'
+        toolCallCount += 1
+        const watchUnavailable = isWatch && !(WATCH_TOOLS.has(name) || isExtra)
+        const watchOverLimit = isWatch && !watchUnavailable && toolCallCount > maxToolCalls
+        const callOverLimit = !isWatch && toolCallCount > maxToolCalls
         const overLimit = SCREEN_ACTIONS.has(name) && (screenActions += 1) > SCREEN_ACTION_LIMIT
-        if (!isExtra && !overLimit && typeof approve === 'function' && (APPROVAL_TOOLS.has(name) || (opts.turnMode === 'phone' && !PHONE_NO_APPROVE.has(name)) || (isReview && !REVIEW_NO_APPROVE.has(name)))) {
+        if (isWatch) {
+          if (!watchUnavailable && !watchOverLimit && !isExtra && !WATCH_NO_APPROVE.has(name)) {
+            allowed = typeof approve === 'function' ? await approve(name, args, { watchCtx: opts.watchCtx }) : false
+          }
+        } else if (!isExtra && !overLimit && !callOverLimit && typeof approve === 'function' && (APPROVAL_TOOLS.has(name) || (opts.turnMode === 'phone' && !PHONE_NO_APPROVE.has(name)) || (isReview && !REVIEW_NO_APPROVE.has(name)))) {
           allowed = await approve(name, args)
         }
+        const roleUnavailable = (noTools || (readOnly && !readNames.has(name))) && !isExtra
         const noApprover = SCREEN_ACTIONS.has(name) && typeof approve !== 'function'
-        if (noApprover) {
+        if (watchUnavailable) {
+          result = { error: 'tool not available in duty mode' }
+        } else if (watchOverLimit || callOverLimit) {
+          result = { error: 'tool call limit reached (' + maxToolCalls + ')' }
+        } else if (roleUnavailable) {
+          result = { error: 'tool not available in this step' }
+        } else if (noApprover) {
           result = { error: t('ui.approvalDenied') }
         } else if (overLimit) {
           result = { error: t('ui.screenLimit', { max: SCREEN_ACTION_LIMIT }) }
@@ -267,7 +322,7 @@ async function runTurn(userMessage, history, opts) {
           delete result.image
         }
         // ход с телефона: модель и история видят только замаскированный результат
-        if (opts.turnMode === 'phone') result = redactDeep(result)
+        if (opts.turnMode === 'phone' || isWatch) result = redactDeep(result)
         if (typeof onToolResult === 'function') onToolResult(name, result, toolCall.id, shot)
         history.push({
           role: 'tool',
@@ -289,21 +344,21 @@ async function runTurn(userMessage, history, opts) {
       continue
     }
 
-    const outText = opts.turnMode === 'phone' ? redactSecrets(text) : text
+    const outText = (opts.turnMode === 'phone' || isWatch) ? redactSecrets(text) : text
     history.push({ role: 'assistant', content: outText })
     return { text: outText, reasoning, iterations: iteration }
   }
 
   // Лимит шагов: финальный вызов без инструментов, чтобы получить текстовую сводку.
   const finalMessages = [
-    { role: 'system', content: buildSystemPrompt(opts.systemExtra) },
+    { role: 'system', content: systemPrompt() },
     ...history,
     { role: 'user', content: t('ui.iterationLimitTail') }
   ]
   try {
     const response = typeof onDelta === 'function'
-      ? await chatCompletionStream(finalMessages, null, signal, onDelta, opts.conn)
-      : await chatCompletion(finalMessages, null, signal, opts.conn)
+      ? await chatCompletionStream(finalMessages, null, signal, onDelta, curConn())
+      : await chatCompletion(finalMessages, null, signal, curConn())
     const text = extractText(response) || t('ui.iterationLimit')
     history.push({ role: 'assistant', content: text })
     return { text, reasoning: extractReasoning(response) || reasoning, iterations: config.maxIterations }

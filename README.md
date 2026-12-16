@@ -82,6 +82,13 @@ npm run build          # dist\<профиль>\local-agent.exe и LocalAgent-Set
 
 - Более безопасные проверки команд в режиме «safe»: изменяющие команды больше не проходят как «безопасные».
 
+## 1.3.0
+
+- Режим «Дежурство»: фоновые проверки локальной моделью, оповещения через ntfy.
+- Режим «Два коллеги» (логик + инженер, любые подключения): оба изучают задачу параллельно, обсуждают план, инженер выполняет, логик проверяет; до 2 кругов доработки. В дежурстве доступен вызов ask_colleague (подсказка коллеги).
+- Новые языки: французский, хинди, японский.
+- «Выход» в трее теперь закрывает и окно.
+
 ## English
 
 Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server (llama.cpp, Ollama, LM Studio, ...). It reads and edits files, runs PowerShell commands, searches code and can optionally use SSH.
@@ -126,6 +133,13 @@ A switch in the chat header, set per chat: Normal / Enhanced / Continuous.
 ## 1.2.3
 
 - Safer command checks in «safe» mode: state-changing commands no longer pass as «safe».
+
+## 1.3.0
+
+- Duty mode («Дежурство»): background checks by a local model, ntfy alerts.
+- Two colleagues mode (logic + engineer, any connections): both study the task in parallel, discuss a plan, the engineer executes, the logic colleague reviews; up to 2 rework rounds. In duty mode, `ask_colleague` gives a hint from the other colleague.
+- New languages: French, Hindi, Japanese.
+- Tray Quit now also closes the window.
 
 ## Лицензия / License
 

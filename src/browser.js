@@ -58,6 +58,22 @@ export function findAppBrowser() {
   return null
 }
 
+// Закрывает окна --app с этим профилем (только Windows). Профиль передаётся через переменную окружения.
+export function closeAppWindows(profileDir) {
+  if (process.platform !== 'win32' || !profileDir) return
+  const script = "$p = $env:LA_PROFILE; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('--user-data-dir=' + $p) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+  try {
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      timeout: 5000,
+      stdio: 'ignore',
+      env: { ...process.env, LA_PROFILE: profileDir }
+    })
+  } catch {
+    // ошибки игнорируем: окно могло уже закрыться
+  }
+}
+
 export function openAppWindow(url, profileDir, size) {
   const found = findAppBrowser()
   if (found) {

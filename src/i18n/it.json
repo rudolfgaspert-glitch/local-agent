@@ -585,5 +585,17 @@
       "paused": "La guardia è in pausa",
       "not_active": "La guardia non è attiva"
     }
+  },
+  "handoff": {
+    "firstMessage": "Prosecuzione del compito dalla sessione «{oldTitle}» ({oldId}). Cartella: {cwd}. Branch git: {branch}. Riepilogo della sessione precedente:\n\n{summary}\n\nProssimo passo: {nextStep}\n\nContinua il compito da «cosa resta»; leggi i file necessari prima di modificarli.",
+    "askSummary": "Il contesto si sta riempiendo. Termina il passo attuale, poi chiama handoff con un riepilogo completo.",
+    "indicator": "Contesto: {used}k / {window}k ({pct}%)",
+    "summarize": "Riepiloga",
+    "cardTitle": "Il contesto si sta riempiendo",
+    "accept": "Continua in una nuova sessione",
+    "done": "Proseguito in una nuova sessione",
+    "open": "Apri",
+    "pctLabel": "Proponi una nuova sessione quando il contesto è pieno, % (0 = disattivato)",
+    "pctHint": "L'agente proporrà di proseguire il compito in una nuova sessione con un breve riepilogo."
   }
 }

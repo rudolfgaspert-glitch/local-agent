@@ -585,5 +585,17 @@
       "paused": "Dienstwache pausiert",
       "not_active": "Die Dienstwache ist nicht aktiv"
     }
+  },
+  "handoff": {
+    "firstMessage": "Fortsetzung der Aufgabe aus der Sitzung «{oldTitle}» ({oldId}). Ordner: {cwd}. Git-Branch: {branch}. Zusammenfassung der vorherigen Sitzung:\n\n{summary}\n\nNächster Schritt: {nextStep}\n\nSetze die Aufgabe bei «was noch offen ist» fort; lies die benötigten Dateien, bevor du sie änderst.",
+    "askSummary": "Der Kontext füllt sich. Schließe den aktuellen Schritt ab und rufe dann handoff mit einer vollständigen Zusammenfassung auf.",
+    "indicator": "Kontext: {used}k / {window}k ({pct} %)",
+    "summarize": "Zusammenfassen",
+    "cardTitle": "Der Kontext füllt sich",
+    "accept": "In neuer Sitzung fortsetzen",
+    "done": "In einer neuen Sitzung fortgesetzt",
+    "open": "Öffnen",
+    "pctLabel": "Neue Sitzung anbieten, wenn der Kontext voll ist, % (0 = aus)",
+    "pctHint": "Der Agent schlägt vor, die Aufgabe mit einer kurzen Zusammenfassung in einer neuen Sitzung fortzusetzen."
   }
 }

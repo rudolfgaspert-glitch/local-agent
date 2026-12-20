@@ -585,5 +585,17 @@
       "paused": "O plantão está em pausa",
       "not_active": "O plantão não está ativo"
     }
+  },
+  "handoff": {
+    "firstMessage": "Continuação da tarefa da sessão «{oldTitle}» ({oldId}). Pasta: {cwd}. Branch git: {branch}. Resumo da sessão anterior:\n\n{summary}\n\nPróximo passo: {nextStep}\n\nContinue a tarefa a partir de «o que falta»; leia os arquivos necessários antes de alterá-los.",
+    "askSummary": "O contexto está enchendo. Conclua o passo atual e chame handoff com um resumo completo.",
+    "indicator": "Contexto: {used}k / {window}k ({pct}%)",
+    "summarize": "Resumir",
+    "cardTitle": "O contexto está enchendo",
+    "accept": "Continuar em uma nova sessão",
+    "done": "Continuado em uma nova sessão",
+    "open": "Abrir",
+    "pctLabel": "Oferecer nova sessão quando o contexto encher, % (0 = desligado)",
+    "pctHint": "O agente vai propor continuar a tarefa em uma nova sessão com um resumo curto."
   }
 }

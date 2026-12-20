@@ -3,14 +3,14 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolveTrayIcon, startTray } from './tray.js'
 import { profile } from './profile.js'
 import { config, applyConnection, applyPrompt, normalizeSkillDirs, normalizeHosts, normalizeWinHosts, saveWinPass, hasWinPass,settingsFile, saveApiKey, getApiKey, hasApiKey, isLang, normalizeBaseUrl, getConnection, connVision, saveConnKey, getConnKey, hasConnKey, deleteConnKey, appDataDir } from './config.js'
 import { scanSkills } from './skills.js'
 import { usageToday } from './llm.js'
-import { LANGS, DEFAULT_LANG, t, dict } from './i18n/index.js'
+import { LANGS, DEFAULT_LANG, t, dict, currentLang } from './i18n/index.js'
 import { runSetup, detectSetupMode } from './setup.js'
 import { findAppBrowser, openAppWindow, closeAppWindows } from './browser.js'
 import { runAgentTurn, defaultToolRules } from './agent.js'
@@ -23,7 +23,8 @@ import { parseWatch, runPhaseA, applyResults, applyObservations, planNotificatio
 import { decide } from './policy.js'
 import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs, turnContext } from './jobs.js'
 import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, archiveFinishedWorkers, startArchiveTimer, computeChatCounts, buildAttentionAll, workersDueForCheck, markChecked, updateMorningItem, listDutyMorning, repointDutyMorning, addMorningItem, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
-import { newChat, saveChat, loadChat, listChats, trashChat } from './chats.js'
+import { newChat, saveChat, loadChat, listChats, trashChat, makeTitle } from './chats.js'
+import { ctxState, ctxNoticeText, handoffMessage, estimateTokens } from './session-ctx.js'
 import { logTurn } from './memcenter.js'
 import { saveSecret, deleteSecret, listSecrets, refreshSecretCache, getSecret } from './secrets.js'
 import { qrSvg } from './qr.js'
@@ -226,6 +227,7 @@ function switchTo(next) {
   if (!Array.isArray(chat.pendingReports)) chat.pendingReports = []
   setTimeout(deliverPending, 300) // отчёты, ждавшие этот чат
   if (checkWaiting.has(chat.id)) setTimeout(() => { try { checkWorkersTick() } catch { /* ignore */ } }, 500)
+  broadcast('ctx', ctxPayload(chat))
 }
 
 function persist() {
@@ -362,6 +364,77 @@ function flushDeltas() {
 function queueDelta(d) {
   deltaBuf.push(d)
   if (!deltaTimer) deltaTimer = setTimeout(flushDeltas, 50)
+}
+
+// ---------- длина сессии ----------
+function handoffPct() {
+  const v = Number(settings.handoffPct)
+  return Number.isFinite(v) && v >= 0 && v <= 95 ? Math.round(v) : 60
+}
+
+const ctxWindowCache = new Map() // baseUrl -> { at, n }
+const CTX_CACHE_MS = 10 * 60 * 1000
+async function ctxWindow(conn) {
+  const fallback = Number(conn?.contextTokens) > 0 ? Number(conn.contextTokens) : 32768
+  const base = String(conn?.baseUrl || '').replace(/\/+$/, '')
+  if (!base) return fallback
+  const hit = ctxWindowCache.get(base)
+  if (hit && Date.now() - hit.at < CTX_CACHE_MS) return hit.n || fallback
+  let n = 0
+  try {
+    const r = await fetch(base.replace(/\/v1$/, '') + '/props', { signal: AbortSignal.timeout(3000) })
+    if (r.ok) {
+      const j = await r.json()
+      const v = Number(j?.default_generation_settings?.n_ctx)
+      if (Number.isFinite(v) && v > 0) n = v
+    }
+  } catch { /* сервер без /props — берём из настроек подключения */ }
+  ctxWindowCache.set(base, { at: Date.now(), n })
+  return n || fallback
+}
+
+// Состояние контекста чата для SSE и GET /api/chats/current; null, если данных ещё нет.
+function ctxPayload(c) {
+  const x = c?.ctx
+  if (!handoffPct() || !x || !(x.window > 0) || typeof x.used !== 'number') return null
+  return { chatId: c.id, ...ctxState({ used: x.used, window: x.window, estimated: x.estimated, handoffPct: handoffPct() }) }
+}
+
+const SESSION_TOOLS = [
+  { type: 'function', function: { name: 'session_info', description: 'How full this chat session\'s context window is. Check it before starting a long step in a long session.', parameters: { type: 'object', properties: {} } } },
+  { type: 'function', function: { name: 'handoff', description: 'Offer the owner to continue this task in a new session (same folder, connection and git branch). Call it when session_info or a [session] notice says the context is getting full, after finishing the current step. summary must let a fresh agent continue without this chat: goal, done, remaining, files, owner decisions, risks.', parameters: { type: 'object', properties: { summary: { type: 'string', description: 'Goal, what is done, what remains, files touched, owner decisions, open risks.' }, next_step: { type: 'string' } }, required: ['summary'] } } }
+]
+const SESSION_TOOL_NAMES = new Set(SESSION_TOOLS.map((x) => x.function.name))
+
+function execSessionTool(name, args, turnChat, turnMode) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (name === 'session_info') {
+    const x = turnChat.ctx
+    const used = typeof x?.used === 'number' ? x.used : estimateTokens(turnChat.history, 0)
+    const win = x?.window > 0 ? x.window : 32768
+    const st = ctxState({ used, window: win, estimated: typeof x?.used === 'number' ? x.estimated : true, handoffPct: handoffPct() })
+    return { used_tokens: st.used, window_tokens: st.window, percent: st.pct, threshold_percent: handoffPct(), estimated: st.estimated, level: st.level }
+  }
+  if (name === 'handoff') {
+    if (turnMode === 'phone') return { error: 'not available from phone' }
+    const summary = String(a.summary ?? '').trim()
+    if (!summary) return { error: 'summary is empty' }
+    const nextStep = String(a.next_step ?? '').trim()
+    turnChat.handoff = { summary, nextStep, at: new Date().toISOString() }
+    if (chat && chat.id === turnChat.id) persist()
+    else { try { saveChat(turnChat) } catch { /* ignore */ } }
+    broadcast('handoff_offer', { chatId: turnChat.id, summary, nextStep })
+    return { ok: true, note: 'Offer shown to the owner. Tell the owner in one line and stop; the owner presses the button.' }
+  }
+  return { error: 'unknown tool' }
+}
+
+function gitBranch(cwd) {
+  return new Promise((resolve) => {
+    try {
+      execFile('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out || '').trim()))
+    } catch { resolve('') }
+  })
 }
 
 // ---------- исполнители (субагенты) ----------
@@ -611,7 +684,10 @@ async function startTurn(message, turnOpts = {}) {
   const { signal } = abortController
   const emit = (event, data) => { if (!turn.detached) broadcast(event, data) }
   let turnFailed = false
+  const turnChat = chat
+  const trackCtx = turnMode === ''
   try {
+    const turnWindow = trackCtx ? await ctxWindow(getConnection(turnChat.connectionId)) : 0
     const onTool = (name, args, id) => {
       if (turn.detached) return
       flushDeltas()
@@ -650,8 +726,26 @@ async function startTurn(message, turnOpts = {}) {
       onIteration: (i) => { if (turn.detached) return; flushDeltas(); broadcast('iteration', { iteration: i }) },
       onDelta: (d) => { if (!turn.detached && d.type !== 'tool_args') queueDelta(d) },
       systemExtra: isReviewTurn ? '' : workerHint(),
-      extraTools: isReviewTurn ? REVIEW_TOOLS : WORKER_TOOLS,
-      extraExec: isReviewTurn ? (n, a) => execReviewTool(n, a, turnChatId, turnSeries) : execWorkerTool,
+      extraTools: isReviewTurn ? REVIEW_TOOLS : [...WORKER_TOOLS, ...SESSION_TOOLS],
+      extraExec: isReviewTurn ? (n, a) => execReviewTool(n, a, turnChatId, turnSeries) : (n, a) => (SESSION_TOOL_NAMES.has(n) ? execSessionTool(n, a, turnChat, turnMode) : execWorkerTool(n, a)),
+      ...(trackCtx ? {
+        onUsage: (u) => {
+          if (turn.detached || !u || typeof u.used !== 'number') return
+          turnChat.ctx = { ...(turnChat.ctx || {}), used: u.used, window: turnWindow, estimated: !!u.estimated }
+          const p = ctxPayload(turnChat)
+          broadcast('ctx', p)
+        },
+        ctxNotice: () => {
+          const hp = handoffPct()
+          const p = ctxPayload(turnChat)
+          if (!hp || !p || p.level === 'ok') return ''
+          const x = turnChat.ctx
+          if (p.level === 'high' ? x.highWarned : x.warned) return ''
+          x.warned = true
+          if (p.level === 'high') x.highWarned = true
+          return ctxNoticeText({ pct: p.pct, used: p.used, window: p.window })
+        }
+      } : {}),
       onWatchdog: () => log('watchdog: ход прерван, нет активности ' + (config.turnIdleMs / 1000) + ' с'),
       onTool,
       onToolResult,
@@ -2352,6 +2446,7 @@ async function handle(req, res) {
           builtInExamples: t('prompt.defaultExamples'),
           workerConnectionId: typeof settings.workerConnectionId === 'string' ? settings.workerConnectionId : '',
           workerCheckMin: workerCheckMin(),
+          handoffPct: handoffPct(),
           attentionBudgetMin: attentionBudgetMin(), attentionMaxRounds: attentionMaxRounds(),
           ...dutyCfg(settings), dutyChatId: settings.dutyChatId || '', dutyNtfyTokenSet: (await listSecrets()).includes('ntfy'),
           skillDirs: config.skillDirs.join('\n'), disabledSkills: config.disabledSkills, skills: scanSkills()
@@ -2411,6 +2506,11 @@ async function handle(req, res) {
           if (!Number.isFinite(n) || n < 0 || n > 1440) return json(res, 400, { error: t('ui.badField') + ' workerCheckMin' })
           next.workerCheckMin = Math.round(n)
         }
+        if (body.handoffPct !== undefined) {
+          const n = Number(body.handoffPct)
+          if (!Number.isFinite(n) || n < 0 || n > 95) return json(res, 400, { error: t('ui.badField') + ' handoffPct' })
+          next.handoffPct = Math.round(n)
+        }
         if (body.attentionBudgetMin !== undefined) {
           const n = Number(body.attentionBudgetMin)
           if (!Number.isFinite(n) || n < 1 || n > 1440) return json(res, 400, { error: t('ui.badField') + ' attentionBudgetMin' })
@@ -2450,7 +2550,7 @@ async function handle(req, res) {
           }
         }
         // 'language' — тоже сохраняемое поле settings.json, иначе выбор языка теряется.
-        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin', 'attentionBudgetMin', 'attentionMaxRounds', ...DUTY_SETTING_KEYS]) {
+        for (const k of [...SETTING_KEYS, 'sshHosts', 'winHosts', ...PROMPT_KEYS, ...SKILL_KEYS, 'language', 'workerConnectionId', 'workerCheckMin', 'handoffPct', 'attentionBudgetMin', 'attentionMaxRounds', ...DUTY_SETTING_KEYS]) {
           if (next[k] === undefined) delete settings[k]
           else settings[k] = next[k]
         }
@@ -2662,7 +2762,7 @@ async function handle(req, res) {
         return json(res, 200, { ok: true })
       }
       case 'GET /api/chats/current': {
-        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', peerId: chat.peerId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
+        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', peerId: chat.peerId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), ctx: ctxPayload(chat), handoff: chat.handoff || null, local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
       }
       case 'POST /api/clear':
       case 'POST /api/chats/new': {
@@ -2692,6 +2792,34 @@ async function handle(req, res) {
         if (!Array.isArray(loaded.history)) loaded.history = []
         switchTo(loaded)
         return json(res, 200, { id: chat.id, cwd: process.cwd() })
+      }
+      case 'POST /api/chats/handoff': {
+        const body = await readBody(req)
+        if (busy && isDutyTurn()) await interruptDuty()
+        if (busy && isReviewRound()) await interruptRound()
+        if (busy) return json(res, 409, { error: t('ui.agentBusy') })
+        const old = chat
+        if (!body || body.id !== old.id || !old.handoff || old.handoff.acceptedTo) return json(res, 404, { error: t('ui.chatNotFound') })
+        const cwd = process.cwd()
+        const branch = await gitBranch(cwd)
+        if (busy) return json(res, 409, { error: t('ui.agentBusy') })
+        if (chat !== old) return json(res, 409, { error: t('ui.agentBusy') })
+        busy = true // занять сразу, до дальнейших await
+        const fresh = newChat(cwd)
+        fresh.connectionId = old.connectionId || ''
+        fresh.peerId = old.peerId || ''
+        fresh.todo = Array.isArray(old.todo) ? old.todo : []
+        fresh.handoffFrom = old.id
+        const oldTitle = old.title || makeTitle(old.history)
+        fresh.title = '↪ ' + oldTitle
+        old.handoff.acceptedTo = fresh.id
+        persist()
+        switchTo(fresh)
+        const tpl = dict(currentLang())['handoff.firstMessage'] || dict(DEFAULT_LANG)['handoff.firstMessage'] || 'Continuation of the task from session «{oldTitle}» ({oldId}). Folder: {cwd}. Git branch: {branch}.\n\n{summary}\n\nNext step: {nextStep}'
+        const first = handoffMessage({ template: tpl, oldTitle, oldId: old.id, summary: old.handoff.summary, nextStep: old.handoff.nextStep || '', branch, cwd })
+        beginSeries()
+        startTurn(first)
+        return json(res, 200, { id: fresh.id, cwd })
       }
       case 'POST /api/chats/delete': {
         const body = await readBody(req)

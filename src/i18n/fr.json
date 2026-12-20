@@ -585,5 +585,17 @@
       "paused": "La veille de garde est en pause",
       "not_active": "La veille de garde n'est pas active"
     }
+  },
+  "handoff": {
+    "firstMessage": "Suite de la tâche de la session «{oldTitle}» ({oldId}). Dossier : {cwd}. Branche git : {branch}. Résumé de la session précédente :\n\n{summary}\n\nÉtape suivante : {nextStep}\n\nPoursuis la tâche à partir de « ce qui reste » ; lis les fichiers nécessaires avant de les modifier.",
+    "askSummary": "Le contexte se remplit. Termine l'étape en cours, puis appelle handoff avec un résumé complet.",
+    "indicator": "Contexte : {used}k / {window}k ({pct} %)",
+    "summarize": "Résumer",
+    "cardTitle": "Le contexte se remplit",
+    "accept": "Continuer dans une nouvelle session",
+    "done": "Poursuivi dans une nouvelle session",
+    "open": "Ouvrir",
+    "pctLabel": "Proposer une nouvelle session quand le contexte est plein, % (0 = désactivé)",
+    "pctHint": "L'agent proposera de poursuivre la tâche dans une nouvelle session avec un court résumé."
   }
 }

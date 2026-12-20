@@ -198,6 +198,9 @@ export function extractReasoning(response) {
 export function extractFinishReason(response) {
   return response?.choices?.[0]?.finish_reason || ''
 }
+// baseUrl серверов, которые отвергли stream_options: дальше шлём без него
+const noStreamUsage = new Set()
+
 export async function chatCompletionStream(messages, tools, signal, onDelta, conn) {
   conn = resolveConn(conn)
   checkDailyLimit(conn)
@@ -209,6 +212,7 @@ export async function chatCompletionStream(messages, tools, signal, onDelta, con
     max_tokens: config.maxOutputTokens
   }
   if (tools) body.tools = tools
+  const withUsage = !noStreamUsage.has(conn.baseUrl)
 
   const maxAttempts = 3
   let lastError
@@ -228,18 +232,26 @@ export async function chatCompletionStream(messages, tools, signal, onDelta, con
       const response = await fetch(`${conn.baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(withUsage ? { ...body, stream_options: { include_usage: true } } : body),
         signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal
       })
 
       if (!response.ok) {
         const text = (await response.text()).slice(0, 500)
+        if (withUsage && response.status === 400 && text.includes('stream_options')) {
+          // сервер не понимает stream_options: помним его и повторяем попытку без него
+          noStreamUsage.add(conn.baseUrl)
+          clearTimeout(idleTimer)
+          attempt -= 1
+          continue
+        }
         throw friendlyError(response.status, text, conn)
       }
       countUsage(conn)
 
       let reasoning = ''
       let finishReason = ''
+      let usage
       const calls = []
       const decoder = new TextDecoder()
       let buffer = ''
@@ -255,6 +267,7 @@ export async function chatCompletionStream(messages, tools, signal, onDelta, con
         } catch {
           return
         }
+        if (chunk?.usage) usage = chunk.usage
         const choice = chunk?.choices?.[0]
         if (!choice) return
         const delta = choice.delta || {}
@@ -294,7 +307,7 @@ export async function chatCompletionStream(messages, tools, signal, onDelta, con
       const message = { role: 'assistant', content, reasoning_content: reasoning }
       if (toolCalls.length > 0) message.tool_calls = toolCalls
       clearTimeout(idleTimer)
-      return { choices: [{ message, finish_reason: finishReason }] }
+      return { choices: [{ message, finish_reason: finishReason }], usage }
     } catch (err) {
       clearTimeout(idleTimer)
       if (idleFired && !signal?.aborted) {

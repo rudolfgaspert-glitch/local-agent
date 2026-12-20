@@ -585,5 +585,17 @@
       "paused": "La guardia está en pausa",
       "not_active": "La guardia no está activa"
     }
+  },
+  "handoff": {
+    "firstMessage": "Continuación de la tarea de la sesión «{oldTitle}» ({oldId}). Carpeta: {cwd}. Rama git: {branch}. Resumen de la sesión anterior:\n\n{summary}\n\nSiguiente paso: {nextStep}\n\nContinúa la tarea desde «lo que falta»; lee los archivos necesarios antes de modificarlos.",
+    "askSummary": "El contexto se está llenando. Termina el paso actual y llama a handoff con un resumen completo.",
+    "indicator": "Contexto: {used}k / {window}k ({pct} %)",
+    "summarize": "Resumir",
+    "cardTitle": "El contexto se está llenando",
+    "accept": "Continuar en una nueva sesión",
+    "done": "Continuado en una nueva sesión",
+    "open": "Abrir",
+    "pctLabel": "Ofrecer una nueva sesión cuando el contexto se llene, % (0 = desactivado)",
+    "pctHint": "El agente propondrá continuar la tarea en una nueva sesión con un breve resumen."
   }
 }

@@ -585,5 +585,17 @@
       "paused": "Duty watch is paused",
       "not_active": "Duty watch is not on"
     }
+  },
+  "handoff": {
+    "firstMessage": "Continuation of the task from session «{oldTitle}» ({oldId}). Folder: {cwd}. Git branch: {branch}. Summary from the previous session:\n\n{summary}\n\nNext step: {nextStep}\n\nContinue the task from «what remains»; read the files you need before changing them.",
+    "askSummary": "Context is getting full. Finish the current step, then call handoff with a full summary.",
+    "indicator": "Context: {used}k / {window}k ({pct}%)",
+    "summarize": "Summarize",
+    "cardTitle": "Context is getting full",
+    "accept": "Continue in a new session",
+    "done": "Continued in a new session",
+    "open": "Open",
+    "pctLabel": "Offer a new session when context is full, % (0 = off)",
+    "pctHint": "The agent will offer to continue the task in a new session with a short summary."
   }
 }

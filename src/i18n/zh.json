@@ -585,5 +585,17 @@
       "paused": "值守已暂停",
       "not_active": "值守未开启"
     }
+  },
+  "handoff": {
+    "firstMessage": "延续会话「{oldTitle}」({oldId}) 中的任务。文件夹：{cwd}。Git 分支：{branch}。上一会话的摘要：\n\n{summary}\n\n下一步：{nextStep}\n\n请从“剩余工作”继续任务；修改前先阅读所需文件。",
+    "askSummary": "上下文快满了。完成当前步骤，然后调用 handoff 并提供完整摘要。",
+    "indicator": "上下文：{used}k / {window}k ({pct}%)",
+    "summarize": "总结",
+    "cardTitle": "上下文快满了",
+    "accept": "在新会话中继续",
+    "done": "已在新会话中继续",
+    "open": "打开",
+    "pctLabel": "上下文将满时建议开启新会话，% (0 = 关闭)",
+    "pctHint": "代理会建议在新会话中带着简短摘要继续任务。"
   }
 }

@@ -181,6 +181,12 @@
   .ask .free input { flex: 1; }
   #plan { position: relative; display: none; margin-bottom: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #181b21; font-size: 13px; max-height: 160px; overflow-y: auto; }
   #plan.collapsed .pi { display: none; }
+  #ctxbar { display: none; margin-bottom: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #181b21; font-size: 12px; color: var(--dim); align-items: center; gap: 10px; }
+  #ctxbar.warn { color: #e0a43a; border-color: #e0a43a; }
+  #ctxbar.high { color: var(--bad); border-color: var(--bad); }
+  #handoffCard { display: none; margin-bottom: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #181b21; font-size: 13px; }
+  #handoffCard .ht { color: var(--dim); font-size: 12px; margin-bottom: 4px; }
+  #handoffCard .hs { white-space: pre-wrap; max-height: 200px; overflow-y: auto; margin-bottom: 6px; }
   .xbtn { background: none; border: none; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
   .xbtn:hover { color: var(--bad); }
   #plan .xbtn { position: absolute; top: 2px; right: 4px; }
@@ -311,6 +317,7 @@
       </div>
       <div class="setSec" id="sec-workers" data-sec="workers">
     <div class="fld"><label data-i18n="ui.workerConnLabel">Подключение для исполнителей (субагентов)</label><select id="setWorkerConn"></select></div>
+    <div class="fld"><label data-i18n="handoff.pctLabel">Предлагать новую сессию при заполнении контекста, % (0 = выключено)</label><input type="number" id="setHandoffPct" min="0" max="95" step="1" style="width:100px"><div class="hint" data-i18n="handoff.pctHint">Агент сам предложит продолжить задачу в новой сессии с кратким итогом.</div></div>
     <div class="fld"><label data-i18n="ui.workerCheckLabel">Плановая проверка исполнителей, мин</label><input type="number" id="setWorkerCheck" min="0" max="1440" step="1" style="width:100px"></div>
       </div>
       <div class="setSec" id="sec-remote" data-sec="remote">
@@ -435,6 +442,8 @@
 <div id="feed"></div>
 
 <footer>
+  <div id="ctxbar"></div>
+  <div id="handoffCard"></div>
   <div id="plan"></div>
   <div id="status"></div>
   <div id="thumbs"></div>
@@ -662,6 +671,64 @@
     items.forEach(function (it) {
       box.appendChild(div('pi' + (it.done ? ' done' : ''), (it.done ? '✓ ' : '☐ ') + String(it.text)));
     });
+  }
+
+  var ctxData = null, handoffData = null;
+  function renderCtx(d) {
+    ctxData = d || null;
+    var box = $('ctxbar');
+    box.innerHTML = '';
+    if (!d || !d.window || typeof d.used !== 'number' || d.level == null) { box.style.display = 'none'; return; }
+    box.style.display = 'flex';
+    box.className = d.level === 'warn' || d.level === 'high' ? d.level : '';
+    var txt = I('handoff.indicator', { used: Math.round(d.used / 1000), window: Math.round(d.window / 1000), pct: d.pct });
+    box.appendChild(div('', (d.estimated ? '\u2248 ' : '') + txt));
+    if ((d.level === 'warn' || d.level === 'high') && !(handoffData && handoffData.summary)) {
+      var b = document.createElement('button');
+      b.textContent = I('handoff.summarize');
+      b.onclick = function () {
+        if (busy) return;
+        var text = I('handoff.askSummary');
+        add(userMsg(text, []), true);
+        api('/api/chat', { message: text, images: [] }).then(function (r) {
+          if (r.status !== 202) add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+        });
+      };
+      box.appendChild(b);
+    }
+  }
+  function renderHandoff(h) {
+    handoffData = h || null;
+    var box = $('handoffCard');
+    box.innerHTML = '';
+    if (!h || !h.summary) { box.style.display = 'none'; renderCtx(ctxData); return; }
+    box.style.display = 'block';
+    box.appendChild(div('ht', I('handoff.cardTitle')));
+    box.appendChild(div('hs', String(h.summary) + (h.nextStep ? '\n\n' + String(h.nextStep) : '')));
+    if (h.acceptedTo) {
+      box.appendChild(div('ht', I('handoff.done')));
+      var a = document.createElement('button');
+      a.textContent = I('handoff.open');
+      a.onclick = function () {
+        api('/api/chats/open', { id: h.acceptedTo }).then(function (r) {
+          if (r.status === 200) loadCurrent();
+          else add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+        });
+      };
+      box.appendChild(a);
+    } else {
+      var b = document.createElement('button');
+      b.textContent = I('handoff.accept');
+      b.onclick = function () {
+        b.disabled = true;
+        api('/api/chats/handoff', { id: currentId }).then(function (r) {
+          if (r.status === 200) loadCurrent();
+          else { b.disabled = false; add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); }
+        });
+      };
+      box.appendChild(b);
+    }
+    renderCtx(ctxData);
   }
 
   function approveWhat(d) {
@@ -904,6 +971,20 @@
     });
     es.addEventListener('approve_request', function (e) { renderApprove(JSON.parse(e.data)); });
     es.addEventListener('todo', function (e) { renderPlan(JSON.parse(e.data)); });
+    es.addEventListener('ctx', function (e) {
+      var d = null;
+      try { d = JSON.parse(e.data); } catch (x) {}
+      if (d && d.chatId && currentId && d.chatId !== currentId) return;
+      renderCtx(d);
+    });
+    es.addEventListener('handoff_offer', function (e) {
+      var d = null;
+      try { d = JSON.parse(e.data); } catch (x) {}
+      if (!d || (d.chatId && currentId && d.chatId !== currentId)) return;
+      handoffData = { summary: d.summary, nextStep: d.nextStep };
+      renderHandoff(handoffData);
+      renderCtx(ctxData);
+    });
     es.addEventListener('worker_update', function (e) {
       var w = JSON.parse(e.data);
       var found = false;
@@ -1306,6 +1387,8 @@
       renderAttention(attLevel);
       renderHistory(c.history || []);
       renderPlan(c.todo || []);
+      renderCtx(c.ctx || null);
+      renderHandoff(c.handoff || null);
       if (c.cwd) $('cwd').value = c.cwd;
       chatConnId = c.connectionId || '';
       chatPeerId = c.peerId || '';
@@ -2239,6 +2322,7 @@
       wsel.value = s.workerConnectionId || '';
       $('setAttBudget').value = (typeof s.attentionBudgetMin === 'number') ? s.attentionBudgetMin : 120;
       $('setAttRounds').value = (typeof s.attentionMaxRounds === 'number') ? s.attentionMaxRounds : 20;
+      $('setHandoffPct').value = (typeof s.handoffPct === 'number') ? s.handoffPct : 60;
       $('setWorkerCheck').value = (typeof s.workerCheckMin === 'number') ? s.workerCheckMin : 10;
       DUTY_NUM_FIELDS.forEach(function (f) { $(f[1]).value = (typeof s[f[0]] === 'number') ? s[f[0]] : ''; });
       $('setDutyDigestTime').value = s.dutyDigestTime == null ? '' : s.dutyDigestTime;
@@ -2608,6 +2692,7 @@
       skillDirs: $('setSkillDirs').value, disabledSkills: skillOff,
       autostart: $('setAutostart').checked,
       workerConnectionId: $('setWorkerConn').value,
+      handoffPct: Number($('setHandoffPct').value),
       workerCheckMin: Number($('setWorkerCheck').value),
       attentionBudgetMin: Math.min(1440, Math.max(1, Math.floor(Number($('setAttBudget').value)) || 120)),
       attentionMaxRounds: Math.min(200, Math.max(1, Math.floor(Number($('setAttRounds').value)) || 20)),

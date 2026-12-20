@@ -7,6 +7,7 @@ import { getToolDefinitions, executeTool, memoryBlock, redactDeep } from './tool
 import { redactSecrets } from './secrets.js'
 import { skillsBlock } from './skills.js'
 import { ensureBrief, centerBlock } from './memcenter.js'
+import { estimateTokens } from './session-ctx.js'
 
 // Значения по умолчанию хранятся в src/i18n/<язык>.json — на языке интерфейса:
 //   prompt.builtIn        — встроенный системный промпт;
@@ -215,6 +216,19 @@ async function runTurn(userMessage, history, opts) {
   const stopped = (reasoning, iterations) => ({ text: t('ui.stopping'), reasoning, iterations })
 
   history.push({ role: 'user', content: userMessage })
+  // заполнение контекста: usage от сервера, без него — оценка по символам
+  const reportUsage = (response) => {
+    if (typeof opts.onUsage !== 'function') return
+    const pt = response?.usage?.prompt_tokens
+    if (typeof pt === 'number') opts.onUsage({ used: pt + (response.usage.completion_tokens || 0), estimated: false })
+    else opts.onUsage({ used: estimateTokens(history, systemPrompt().length), estimated: true })
+  }
+  // уведомление модели (system prompt не меняем: кэш промпта сохраняется)
+  const pushCtxNotice = () => {
+    const notice = typeof opts.ctxNotice === 'function' ? opts.ctxNotice() : ''
+    if (notice) history.push({ role: 'user', content: '[session] ' + notice })
+  }
+  pushCtxNotice()
 
   let reasoning = ''
 
@@ -241,6 +255,7 @@ async function runTurn(userMessage, history, opts) {
       }
       throw err
     }
+    reportUsage(response)
     const toolCalls = extractToolCalls(response)
     const text = extractText(response)
     reasoning = extractReasoning(response)
@@ -341,6 +356,7 @@ async function runTurn(userMessage, history, opts) {
       }
 
       if (signal?.aborted) return stopped(reasoning, iteration)
+      pushCtxNotice()
       continue
     }
 
@@ -359,6 +375,7 @@ async function runTurn(userMessage, history, opts) {
     const response = typeof onDelta === 'function'
       ? await chatCompletionStream(finalMessages, null, signal, onDelta, curConn())
       : await chatCompletion(finalMessages, null, signal, curConn())
+    reportUsage(response)
     const text = extractText(response) || t('ui.iterationLimit')
     history.push({ role: 'assistant', content: text })
     return { text, reasoning: extractReasoning(response) || reasoning, iterations: config.maxIterations }

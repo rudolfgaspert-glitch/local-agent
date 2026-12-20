@@ -13,7 +13,7 @@ const SAMPLE = [
   'id          | вид   | цель                                   | норма                       | важность',
   'pve1      | ping  | 192.168.1.200                        | потери 0, ≤50 мс            | crit',
   'dns         | port  | 192.168.1.5:53                       | открыт                      | crit',
-  'pmon        | http  | https://192.168.1.41:8090            | 200, ≤3000 мс               | warn',
+  'pmon        | http  | https://192.168.1.41:8080            | 200, ≤3000 мс               | warn',
   'pve1-zfs  | ssh   | pve1 :: zpool status -x              | содержит "all pools are healthy" | crit',
   'dc1-repl    | ps    | dc1 :: repadmin /replsummary           | не содержит "fails"         | crit',
   'print1      | port  | 192.168.1.50:9100                    | открыт                      | warn',

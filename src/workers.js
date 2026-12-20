@@ -369,6 +369,12 @@ async function loop(rec, gen) {
   let retryMsg = null
   let fiveHundreds = 0
   while (alive()) {
+    if (dailyCapReached(rec.w)) {
+      logLine(rec, `дневная норма ${rec.w.dailyTurns} ходов выполнена, продолжу после 00:00`)
+      persist(rec)
+      setStatus(rec, 'paused', { resumeAt: new Date(nextLocalMidnight()).toISOString(), error: '' })
+      return
+    }
     // сообщение хода
     let msg
     if (retryMsg != null) {
@@ -383,7 +389,7 @@ async function loop(rec, gen) {
     } else if (rec.history.length === 0) {
       msg = rec.w.task
     } else {
-      if (auto >= MAX_AUTO_TURNS) {
+      if (auto >= MAX_AUTO_TURNS && !(rec.w.dailyTurns > 0)) {
         logLine(rec, `пауза: ${MAX_AUTO_TURNS} ходов подряд без сообщений`)
         setStatus(rec, 'paused')
         return
@@ -442,6 +448,11 @@ async function loop(rec, gen) {
         onTodo: (todo) => logLine(rec, `todo: ${clip(todo, 200)}`)
       }))
       attempt = 0
+      if (rec.w.dailyTurns > 0) {
+        const today = localDayKey()
+        if (rec.w.turnsDay?.day !== today) rec.w.turnsDay = { day: today, n: 0 }
+        rec.w.turnsDay.n += 1
+      }
       fiveHundreds = 0
       retryMsg = null
       if (rec.gen !== gen) return
@@ -465,9 +476,9 @@ async function loop(rec, gen) {
       if (rec.w.status !== 'running') return
       const msgText = String(err?.message || err)
       if (err?.code === 'DAILY_LIMIT') {
-        logLine(rec, `пауза: ${msgText}`)
+        logLine(rec, `пауза: ${msgText}; продолжу после 00:00`)
         persist(rec)
-        setStatus(rec, 'paused', { error: msgText })
+        setStatus(rec, 'paused', { error: msgText, resumeAt: new Date(nextLocalMidnight()).toISOString() })
         return
       }
       const hs = httpStatusOf(err)
@@ -650,7 +661,7 @@ function writeTaskFile(rec) {
   }
 }
 
-export function createWorker({ title, task, cwd, connectionId, foreman = false, parentChatId = '', turnMode = '' } = {}) {
+export function createWorker({ title, task, cwd, connectionId, foreman = false, parentChatId = '', turnMode = '', dailyTurns = 0 } = {}) {
   const id = 'w' + Date.now().toString(36)
   const dir = path.resolve(String(cwd || '').trim() || process.cwd())
   fs.mkdirSync(dir, { recursive: true })
@@ -670,7 +681,10 @@ export function createWorker({ title, task, cwd, connectionId, foreman = false, 
       turnMode: turnMode === 'phone' ? 'phone' : '',
       reviews: 0,
       lastCheckAt: null,
-      summary: ''
+      summary: '',
+      dailyTurns: Number.isInteger(+dailyTurns) && +dailyTurns > 0 ? +dailyTurns : 0,
+      turnsDay: null,
+      resumeAt: null
     },
     history: [],
     inbox: [],
@@ -719,6 +733,25 @@ export function localMidnight(now = Date.now()) {
   return d.getTime()
 }
 
+// Местная дата 'YYYY-MM-DD'.
+export function localDayKey(now = Date.now()) {
+  const d = new Date(now)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+// Ближайшая местная 00:00 строго после now (через setDate, чтобы не ломаться на переходе DST).
+export function nextLocalMidnight(now = Date.now()) {
+  const d = new Date(localMidnight(now))
+  d.setDate(d.getDate() + 1)
+  return d.getTime()
+}
+
+// Дневная норма ходов выполнена сегодня.
+export function dailyCapReached(w, now = Date.now()) {
+  return w.dailyTurns > 0 && w.turnsDay?.day === localDayKey(now) && w.turnsDay.n >= w.dailyTurns
+}
+
 function finishTimeOf(w) {
   return Date.parse(w.finishedAt || '') || Date.parse(w.acceptedAt || '') || Date.parse(w.updatedAt || '') || 0
 }
@@ -742,9 +775,11 @@ export function archiveSweep(now = Date.now()) {
 let archiveTimer = null
 export function startArchiveTimer(nowFn = Date.now) {
   try { archiveSweep(nowFn()) } catch (err) { try { hooks.log(`archive: ${String(err?.message || err)}`) } catch { /* ignore */ } }
+  try { resumeDueWorkers(nowFn()) } catch (err) { try { hooks.log(`resume: ${String(err?.message || err)}`) } catch { /* ignore */ } }
   if (archiveTimer) clearInterval(archiveTimer)
   archiveTimer = setInterval(() => {
     try { archiveSweep(nowFn()) } catch (err) { try { hooks.log(`archive: ${String(err?.message || err)}`) } catch { /* ignore */ } }
+    try { resumeDueWorkers(nowFn()) } catch (err) { try { hooks.log(`resume: ${String(err?.message || err)}`) } catch { /* ignore */ } }
   }, 60000)
   archiveTimer.unref?.()
   return archiveTimer
@@ -875,7 +910,7 @@ export function stopWorker(id) {
     rec.started = false
     logLine(rec, 'остановлен')
     persist(rec)
-    setStatus(rec, 'stopped')
+    setStatus(rec, 'stopped', { resumeAt: null })
   }
   return view(rec)
 }
@@ -888,10 +923,24 @@ export function resumeWorker(id) {
   rec.w.error = ''
   rec.w.pausedDeferred = false
   rec.deferStreak = 0
+  rec.w.resumeAt = null
   logLine(rec, 'продолжен')
   setStatus(rec, 'running')
   startLoop(rec)
   return view(rec)
+}
+
+// Продолжает исполнителей на паузе, у которых наступило время resumeAt (после 00:00).
+export function resumeDueWorkers(now = Date.now()) {
+  const resumed = []
+  for (const rec of records.values()) {
+    const w = rec.w
+    if (w.status !== 'paused' || !w.resumeAt || !(Date.parse(w.resumeAt) <= now)) continue
+    logLine(rec, 'новый день: продолжаю')
+    resumeWorker(w.id)
+    resumed.push(w.id)
+  }
+  return resumed
 }
 
 export function acceptWorker(id, note) {

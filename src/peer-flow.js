@@ -27,9 +27,9 @@ export const ASK_COLLEAGUE_TOOL = {
 
 const clip = (v, n) => String(v ?? '').slice(0, n)
 
-// {"fit": 0-10, "tools": bool}; JSON может быть в ``` или с текстом вокруг. Ошибка разбора = fit 5, tools true.
+// {"fit": 0-10, "tools": bool, "simple": bool}; JSON может быть в ``` или с текстом вокруг. Ошибка разбора = fit 5, tools true, simple false.
 export function parseFit(text) {
-  const out = { fit: 5, tools: true }
+  const out = { fit: 5, tools: true, simple: false }
   const m = String(text ?? '').match(/\{[\s\S]*?\}/)
   if (!m) return out
   let j
@@ -38,6 +38,7 @@ export function parseFit(text) {
   const f = Number(j.fit)
   if (Number.isFinite(f)) out.fit = Math.max(0, Math.min(10, f))
   if (j.tools === false || j.tools === 'false') out.tools = false
+  if (j.simple === true || j.simple === 'true') out.simple = true
   return out
 }
 
@@ -51,9 +52,10 @@ export function pickLeader(logicFit, engineerFit, random = Math.random) {
 
 const MARKERS = {
   agree: /^[^\p{L}]*(СОГЛАСЕН|AGREED)(?![\p{L}])/imu,
-  done: /^[^\p{L}]*(ГОТОВО|DONE)(?![\p{L}])/imu
+  done: /^[^\p{L}]*(ГОТОВО|DONE)(?![\p{L}])/imu,
+  risk: /^[^\p{L}]*(РИСК|RISK)(?![\p{L}])/imu
 }
-// Строка начинается с СОГЛАСЕН/AGREED (kind 'agree') или ГОТОВО/DONE (kind 'done').
+// Строка начинается с СОГЛАСЕН/AGREED (kind 'agree'), ГОТОВО/DONE (kind 'done') или РИСК/RISK (kind 'risk').
 export function hasMarker(text, kind) {
   return MARKERS[kind].test(String(text ?? ''))
 }
@@ -80,6 +82,12 @@ function quietOpts(base, signal) {
   const o = { signal, turnMode: '', origin: base.origin || 'local', idleMs: base.idleMs, onWatchdog: base.onWatchdog, cwd: base.cwd }
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k]
   return o
+}
+
+// Ответ владельца «да» целиком (одно слово из списка, допускается точка/восклицательный знак).
+const OWNER_YES = /^\s*(да|ага|ок|ok|okay|yes|y|go|давай|выполняй|поехали|oui|sí|si|ja|はい|हाँ|हां)\s*[.!]*\s*$/iu
+export function isOwnerYes(text) {
+  return OWNER_YES.test(String(text ?? ''))
 }
 
 export async function runPeerFlow(message, history, opts = {}) {
@@ -122,49 +130,70 @@ export async function runPeerFlow(message, history, opts = {}) {
     return r
   }
 
-  // Этап 0: оценка пригодности, параллельно, без инструментов
-  const fitReplies = await Promise.all(['logic', 'engineer'].map((who) => quiet(who, t('prompt.peerFit', { task: message }), { noTools: true })))
-  if (halted(...fitReplies)) return haltResult(...fitReplies)
-  const fits = fitReplies.map((r) => parseFit(r.text))
-  const leader = pickLeader(fits[0].fit, fits[1].fit, random)
-  if (!fits[0].tools && !fits[1].tools) {
-    speak(leader)
-    const { peerConn, onPhase, onSpeaker, random: _r, ...plain } = opts
-    return runAgentTurn(message, history, { ...plain, conn: connOf(leader) })
+  const resume = opts.resume && typeof opts.resume === 'object' ? opts.resume : null
+  let task = message
+  let leader
+  let studies
+  let plan
+  let r
+  if (resume) {
+    task = String(resume.task ?? message)
+    leader = resume.leader === 'engineer' ? 'engineer' : 'logic'
+    studies = (Array.isArray(resume.studies) ? resume.studies : []).concat(['', '']).slice(0, 2).map((x) => ({ text: String(x ?? '') }))
+    plan = String(resume.plan ?? '')
+  } else {
+    // Этап 0: оценка пригодности, параллельно, без инструментов
+    const fitReplies = await Promise.all(['logic', 'engineer'].map((who) => quiet(who, t('prompt.peerFit', { task: message }), { noTools: true })))
+    if (halted(...fitReplies)) return haltResult(...fitReplies)
+    const fits = fitReplies.map((r) => parseFit(r.text))
+    leader = pickLeader(fits[0].fit, fits[1].fit, random)
+    if ((!fits[0].tools && !fits[1].tools) || (fits[0].simple && fits[1].simple)) {
+      speak(leader)
+      const { peerConn, onPhase, onSpeaker, random: _r, ...plain } = opts
+      return runAgentTurn(message, history, { ...plain, conn: connOf(leader) })
+    }
+
+    history.push({ role: 'user', content: message })
+
+    // Этап 1: изучение, параллельно, отдельные истории, только чтение
+    phase('study')
+    studies = await Promise.all(['logic', 'engineer'].map((who) =>
+      quiet(who, t('prompt.peerStudy'), { readOnly: true, maxToolCalls: PEER_LIMITS.study })))
+    if (halted(...studies)) return haltResult(...studies)
+    history.push({ role: 'assistant', content: label('peerStudyLogic', clip(studies[0].text, PEER_SUMMARY_MAX)) })
+    history.push({ role: 'assistant', content: label('peerStudyEngineer', clip(studies[1].text, PEER_SUMMARY_MAX)) })
+
+    // Этап 2: обсуждение -> план (без инструментов), до двух обменов
+    phase('discuss')
+    const second = other(leader)
+    r = await shown(leader, t('prompt.peerPlan'), { noTools: true })
+    if (halted(r)) return haltResult(r)
+    plan = clip(r.text, 6000).trim()
+    for (let i = 0; i < PEER_PLAN_EXCHANGES; i += 1) {
+      const reply = await shown(second, t('prompt.peerPlanReview', { plan }), { noTools: true })
+      if (halted(reply)) return haltResult(reply)
+      if (hasMarker(reply.text, 'agree')) break
+      if (i === PEER_PLAN_EXCHANGES - 1) break // принимается последняя версия ведущего
+      const rev = await shown(leader, t('prompt.peerPlanRevise', { plan, reply: clip(reply.text, 3000) }), { noTools: true })
+      if (halted(rev)) return haltResult(rev)
+      plan = clip(rev.text, 6000).trim() || plan
+    }
+    if (!plan) plan = message
+    history.push({ role: 'assistant', content: label('peerPlan', plan) })
+    // Решение владельца: согласие коллег его не заменяет. Гейт всегда в безопасном режиме;
+    // в режиме Полный доступ гейт только для плана с пометкой РИСК.
+    if (opts.mode !== 'full' || hasMarker(plan, 'risk')) {
+      phase('await')
+      const gate = t('prompt.peerGate')
+      history.push({ role: 'assistant', content: gate })
+      return { text: gate, reasoning: '', iterations, pending: { task: message, leader, studies: [clip(studies[0].text, PEER_SUMMARY_MAX), clip(studies[1].text, PEER_SUMMARY_MAX)], plan } }
+    }
   }
-
-  history.push({ role: 'user', content: message })
-
-  // Этап 1: изучение, параллельно, отдельные истории, только чтение
-  phase('study')
-  const studies = await Promise.all(['logic', 'engineer'].map((who) =>
-    quiet(who, t('prompt.peerStudy'), { readOnly: true, maxToolCalls: PEER_LIMITS.study })))
-  if (halted(...studies)) return haltResult(...studies)
-  history.push({ role: 'assistant', content: label('peerStudyLogic', clip(studies[0].text, PEER_SUMMARY_MAX)) })
-  history.push({ role: 'assistant', content: label('peerStudyEngineer', clip(studies[1].text, PEER_SUMMARY_MAX)) })
-
-  // Этап 2: обсуждение -> план (без инструментов), до двух обменов
-  phase('discuss')
-  const second = other(leader)
-  let r = await shown(leader, t('prompt.peerPlan'), { noTools: true })
-  if (halted(r)) return haltResult(r)
-  let plan = clip(r.text, 6000).trim()
-  for (let i = 0; i < PEER_PLAN_EXCHANGES; i += 1) {
-    const reply = await shown(second, t('prompt.peerPlanReview', { plan }), { noTools: true })
-    if (halted(reply)) return haltResult(reply)
-    if (hasMarker(reply.text, 'agree')) break
-    if (i === PEER_PLAN_EXCHANGES - 1) break // принимается последняя версия ведущего
-    const rev = await shown(leader, t('prompt.peerPlanRevise', { plan, reply: clip(reply.text, 3000) }), { noTools: true })
-    if (halted(rev)) return haltResult(rev)
-    plan = clip(rev.text, 6000).trim() || plan
-  }
-  if (!plan) plan = message
-  history.push({ role: 'assistant', content: label('peerPlan', plan) })
 
   // Этап 3: выполнение инженером в общей истории, все инструменты, подтверждения как обычно
   const colleagueHist = []
   const colleagueContext = () => t('prompt.peerAskContext', {
-    task: message,
+    task,
     logic: clip(studies[0].text, PEER_SUMMARY_MAX),
     engineer: clip(studies[1].text, PEER_SUMMARY_MAX),
     plan

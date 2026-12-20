@@ -71,13 +71,61 @@ export function listChats() {
   for (const name of names) {
     try {
       const chat = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))
-      if (chat && ID_RE.test(String(chat.id))) items.push({ id: chat.id, title: chat.title || '(без названия)', updated: chat.updated })
+      if (chat && ID_RE.test(String(chat.id))) items.push({ id: chat.id, title: chat.title || '(без названия)', updated: chat.updated, handoffFrom: typeof chat.handoffFrom === 'string' ? chat.handoffFrom : '' })
     } catch {
       // битый файл пропускаем
     }
   }
   items.sort((a, b) => String(b.updated).localeCompare(String(a.updated)))
   return items
+}
+
+// Дерево чатов: продолжение (handoffFrom) вкладывается под исходный чат.
+// Чистая функция. Выход — плоский список в порядке обхода: {...c, depth, kids}.
+export function chatTree(list) {
+  const byId = new Map()
+  for (const c of list) byId.set(c.id, c)
+  const hasParent = (c) => typeof c.handoffFrom === 'string' && c.handoffFrom !== '' && byId.has(c.handoffFrom)
+  // элемент, чей родительский путь возвращается к нему, — корень (цикл разрывается)
+  const onCycle = (c) => {
+    let cur = c
+    for (let i = 0; i <= byId.size && hasParent(cur); i++) {
+      cur = byId.get(cur.handoffFrom)
+      if (cur === c) return true
+    }
+    return false
+  }
+  const parentOf = new Map()
+  const children = new Map()
+  for (const c of list) {
+    const p = hasParent(c) && !onCycle(c) ? c.handoffFrom : null
+    parentOf.set(c.id, p)
+    if (p !== null) {
+      if (!children.has(p)) children.set(p, [])
+      children.get(p).push(c)
+    }
+  }
+  for (const kids of children.values()) kids.sort((a, b) => (String(a.updated) < String(b.updated) ? -1 : String(a.updated) > String(b.updated) ? 1 : 0))
+  // свежесть ветки = max(updated) по всему поддереву
+  const fresh = (c) => {
+    let max = String(c.updated)
+    for (const k of children.get(c.id) || []) {
+      const f = fresh(k)
+      if (f > max) max = f
+    }
+    return max
+  }
+  const roots = list.filter((c) => parentOf.get(c.id) === null)
+  const rootFresh = new Map(roots.map((c) => [c, fresh(c)]))
+  roots.sort((a, b) => (rootFresh.get(a) < rootFresh.get(b) ? 1 : rootFresh.get(a) > rootFresh.get(b) ? -1 : 0))
+  const out = []
+  const walk = (c, depth) => {
+    const kids = children.get(c.id) || []
+    out.push({ ...c, depth, kids: kids.length })
+    for (const k of kids) walk(k, depth + 1)
+  }
+  for (const r of roots) walk(r, 0)
+  return out
 }
 
 export function trashChat(id) {

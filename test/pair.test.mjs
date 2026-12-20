@@ -4,7 +4,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runPeerFlow, parseFit, pickLeader, hasMarker, PEER_MAX_REWORK, ASK_COLLEAGUE_TOOL } from '../src/peer-flow.js'
+import { runPeerFlow, isOwnerYes, parseFit, pickLeader, hasMarker, PEER_MAX_REWORK, ASK_COLLEAGUE_TOOL } from '../src/peer-flow.js'
 import { t } from '../src/i18n/index.js'
 
 // Поддельная LLM: step = script(запрос, номер) -> { text } | { calls } (+ delay мс); каждый запрос записывается.
@@ -75,13 +75,23 @@ function flowOpts(base, extra = {}) {
   return { opts: { conn: base.conn, peerConn: base.peerConn, idleMs: base.idleMs, onPhase: (p) => phases.push(p), onSpeaker: (s) => speakers.push(s), approve: async () => true, ...extra }, phases, speakers }
 }
 
+// Поток теперь всегда останавливается после плана; «да» владельца продолжает с этапа 3.
+async function runApproved(message, hist, opts) {
+  const first = await runPeerFlow(message, hist, opts)
+  assert.ok(first.pending, 'flow must stop at the owner gate')
+  return runPeerFlow('да', hist, { ...opts, resume: first.pending })
+}
+
 test('parseFit: fences, noise, failure', () => {
-  assert.deepEqual(parseFit('{"fit": 7, "tools": false}'), { fit: 7, tools: false })
-  assert.deepEqual(parseFit('```json\n{"fit": 9, "tools": true}\n```'), { fit: 9, tools: true })
-  assert.deepEqual(parseFit('Sure! {"fit": 3} done'), { fit: 3, tools: true })
-  assert.deepEqual(parseFit('not json at all'), { fit: 5, tools: true })
-  assert.deepEqual(parseFit('{broken'), { fit: 5, tools: true })
+  assert.deepEqual(parseFit('{"fit": 7, "tools": false}'), { fit: 7, tools: false, simple: false })
+  assert.deepEqual(parseFit('```json\n{"fit": 9, "tools": true}\n```'), { fit: 9, tools: true, simple: false })
+  assert.deepEqual(parseFit('Sure! {"fit": 3} done'), { fit: 3, tools: true, simple: false })
+  assert.deepEqual(parseFit('not json at all'), { fit: 5, tools: true, simple: false })
+  assert.deepEqual(parseFit('{broken'), { fit: 5, tools: true, simple: false })
   assert.equal(parseFit('{"fit": 99}').fit, 10)
+  assert.equal(parseFit('{"fit":7,"tools":true,"simple":true}').simple, true)
+  assert.equal(parseFit('{"fit":7,"simple":"true"}').simple, true)
+  assert.equal(parseFit('{"fit":7}').simple, false)
 })
 
 test('pickLeader: gap >= 3 wins, otherwise random', () => {
@@ -100,6 +110,20 @@ test('hasMarker: RU and EN markers on a line', () => {
   assert.ok(hasMarker('ГОТОВО', 'done'))
   assert.ok(hasMarker('**DONE**', 'done'))
   assert.ok(!hasMarker('Осталось: 1. тест', 'done'))
+  assert.ok(hasMarker('РИСК: удаление', 'risk'))
+  assert.ok(hasMarker('RISK: restart', 'risk'))
+  assert.ok(!hasMarker('План: 1. ...', 'risk'))
+})
+
+test('full mode: non-risky plan runs without owner gate; safe mode keeps the gate', async () => {
+  for (const [mode, gated] of [['full', false], ['safe', true]]) {
+    const { base } = await setup(colleague('logic', { fit: 5 }), colleague('eng', { fit: 5 }))
+    try {
+      const { opts } = flowOpts(base, { mode, random: () => 0.1 })
+      const r = await runPeerFlow('task', [], opts)
+      assert.equal(!!r.pending, gated, mode)
+    } finally { base.close() }
+  }
 })
 
 test('stage 0: clear fit gap picks the leader (final answer comes from it)', async () => {
@@ -107,7 +131,7 @@ test('stage 0: clear fit gap picks the leader (final answer comes from it)', asy
     const { base } = await setup(colleague('logic', { fit: lf }), colleague('eng', { fit: ef }))
     try {
       const { opts } = flowOpts(base, { random: () => (who === 'logic' ? 0.99 : 0.01) }) // случайность не должна влиять
-      const r = await runPeerFlow('task', [], opts)
+      const r = await runApproved('task', [], opts)
       assert.equal(r.text, 'FINAL-' + who)
     } finally { base.close() }
   }
@@ -118,7 +142,7 @@ test('stage 0: tie -> random pick, either leader works', async () => {
     const { base } = await setup(colleague('logic', { fit: 5 }), colleague('eng', { fit: 6 }))
     try {
       const { opts } = flowOpts(base, { random: () => rnd })
-      const r = await runPeerFlow('task', [], opts)
+      const r = await runApproved('task', [], opts)
       assert.equal(r.text, 'FINAL-' + who)
     } finally { base.close() }
   }
@@ -151,9 +175,9 @@ test('full flow: parallel study, plan agreed, engineer write_file with approve, 
   try {
     const { opts, phases } = flowOpts(base, { approve: async (n) => { asked.push(n); return true } })
     const hist = []
-    const r = await runPeerFlow('make a.txt', hist, opts)
+    const r = await runApproved('make a.txt', hist, opts)
     assert.equal(r.text, 'FINAL-logic')
-    assert.deepEqual(phases, ['study', 'discuss', 'exec', 'review', 'finish'])
+    assert.deepEqual(phases, ['study', 'discuss', 'await', 'exec', 'review', 'finish'])
     // оба сервера получили этап изучения, только инструменты чтения
     for (const s of [logic, eng]) {
       const st = s.seen.filter((q) => is(q, 'peerStudy'))
@@ -182,7 +206,7 @@ test('rework cap: logic never says DONE -> exactly 2 rework rounds, then finish'
   const { logic, eng, base } = await setup(colleague('logic', { fit: 9, review: 'Осталось: 1. тест' }), colleague('eng', { fit: 2 }))
   try {
     const { opts, phases } = flowOpts(base)
-    const r = await runPeerFlow('task', [], opts)
+    const r = await runApproved('task', [], opts)
     assert.equal(r.text, 'FINAL-logic')
     assert.equal(PEER_MAX_REWORK, 2)
     assert.equal(eng.seen.filter((q) => is(q, 'peerRework')).length, 2)
@@ -203,7 +227,7 @@ test('logic never receives approval tools; ask_colleague is answered read-only',
   const { logic, eng, base } = await setup(colleague('logic', { fit: 9 }), colleague('eng', { fit: 2, over: engOver }))
   try {
     const { opts } = flowOpts(base)
-    const r = await runPeerFlow('task', [], opts)
+    const r = await runApproved('task', [], opts)
     assert.equal(r.text, 'FINAL-logic')
     for (const q of logic.seen) assert.ok(!names(q).some((n) => APPROVAL.includes(n)), 'logic got an approval tool: ' + names(q).join(','))
     const ask = logic.seen.find((q) => lastUser(q).includes('is the plan sane?'))
@@ -230,4 +254,46 @@ test('abort during study stops both parallel runs and the whole flow', async () 
     assert.deepEqual(phases, ['study'])
     for (const s of [logic, eng]) assert.ok(!s.seen.some((q) => is(q, 'peerPlan') || is(q, 'peerExec')))
   } finally { base.close() }
+})
+
+test('owner gate: flow stops after the plan, stage 3 not called, pending returned', async () => {
+  const { logic, eng, base } = await setup(colleague('logic', { fit: 9 }), colleague('eng', { fit: 2 }))
+  try {
+    const { opts, phases } = flowOpts(base)
+    const hist = []
+    const r = await runPeerFlow('task', hist, opts)
+    assert.equal(r.text, t('prompt.peerGate'))
+    assert.deepEqual(phases, ['study', 'discuss', 'await'])
+    assert.equal(r.pending.task, 'task')
+    assert.equal(r.pending.leader, 'logic')
+    assert.deepEqual(r.pending.studies, ['logic study', 'eng study'])
+    assert.equal(r.pending.plan, 'logic PLAN')
+    for (const s of [logic, eng]) assert.ok(!s.seen.some((q) => is(q, 'peerExec')))
+    assert.equal(hist[hist.length - 1].content, t('prompt.peerGate'))
+  } finally { base.close() }
+})
+
+test('owner gate: resume skips stages 0-2 and does not duplicate history', async () => {
+  const { logic, eng, base } = await setup(colleague('logic', { fit: 9 }), colleague('eng', { fit: 2 }))
+  try {
+    const { opts } = flowOpts(base)
+    const hist = []
+    const first = await runPeerFlow('task', hist, opts)
+    const n0 = { logic: logic.seen.length, eng: eng.seen.length }
+    const len = hist.length
+    const res = flowOpts(base, { resume: first.pending })
+    const r = await runPeerFlow('да', hist, res.opts)
+    assert.equal(r.text, 'FINAL-logic')
+    assert.deepEqual(res.phases, ['exec', 'review', 'finish'])
+    for (const s of [logic, eng]) assert.ok(!s.seen.slice(s === logic ? n0.logic : n0.eng).some((q) => is(q, 'peerFit') || is(q, 'peerStudy') || is(q, 'peerPlan')))
+    assert.equal(hist.filter((m) => m.role === 'user').length, 1)
+    assert.ok(hist.slice(len).every((m) => !(m.role === 'assistant' && typeof m.content === 'string' && (m.content.startsWith(t('ui.peerPlan')) || m.content.startsWith(t('ui.peerStudyLogic'))))))
+    const exec = eng.seen.find((q) => is(q, 'peerExec'))
+    assert.ok(lastUser(exec).includes('logic PLAN'))
+  } finally { base.close() }
+})
+
+test('isOwnerYes: whole message only', () => {
+  for (const y of ['да', 'да.', 'Yes!', 'OK', 'ок', 'go', 'Давай', 'はい', 'हाँ', 'oui', 'sí', ' ja ']) assert.ok(isOwnerYes(y), y)
+  for (const n of ['да, но поменяй шаг 2', 'нет', 'yes please change', '', 'yesterday']) assert.ok(!isOwnerYes(n), n)
 })

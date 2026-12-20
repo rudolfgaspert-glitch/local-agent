@@ -111,7 +111,7 @@ test('«На утро»: повтор сливается в ×N, лимит за
   assert.equal(deferGate(st, 'ping|x', 2).action, 'add')
   assert.equal(deferGate(st, 'ping|y', 2).action, 'limit') // лимит 2 пункта за период
   assert.equal(deferGate(st, key, 2).action, 'merge') // слияние лимит не расходует
-  assert.equal(deferKey('http_check', { url: 'https://Host.lan:8090/x' }), 'http_check|host.lan')
+  assert.equal(deferKey('http_check', { url: 'https://Host.lan:8080/x' }), 'http_check|host.lan')
   resetDeferGate(st)
   assert.equal(deferGate(st, 'ping|y', 2).action, 'add')
 })

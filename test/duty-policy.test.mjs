@@ -10,7 +10,7 @@ const DUTY = path.join('C:', 'duty', 'chat1')
 const CTX = {
   dutyDir: DUTY,
   hosts: ['pve1.lan'],
-  urls: ['https://192.168.1.41:8090/', 'http://192.168.1.50/status?x=1'],
+  urls: ['https://192.168.1.41:8080/', 'http://192.168.1.50/status?x=1'],
   readFiles: ['/var/lib/proxmox-monitor/status.json'],
   sshHosts: ['pve1'],
   winHosts: ['dc1']
@@ -125,13 +125,13 @@ test('acceptance 2: maxToolCalls limits watch turn', async () => {
 })
 
 test('acceptance 3: http_check allow/ask by exact URL; redirect not followed', async () => {
-  assert.equal(w('http_check', { url: 'https://192.168.1.41:8090/' }), 'allow')
-  assert.equal(w('http_check', { url: 'https://192.168.1.41:8090/', method: 'HEAD' }), 'allow')
+  assert.equal(w('http_check', { url: 'https://192.168.1.41:8080/' }), 'allow')
+  assert.equal(w('http_check', { url: 'https://192.168.1.41:8080/', method: 'HEAD' }), 'allow')
   assert.equal(w('http_check', { url: 'http://192.168.1.50/status?x=1' }), 'allow')
   assert.equal(w('http_check', { url: 'http://192.168.1.50/status?x=2' }), 'ask')
   assert.equal(w('http_check', { url: 'http://192.168.1.50/status' }), 'ask')
   assert.equal(w('http_check', { url: 'http://192.168.1.50/relay/0?turn=off' }), 'ask')
-  assert.equal(w('http_check', { url: 'https://192.168.1.41:8090/', method: 'POST' }), 'ask')
+  assert.equal(w('http_check', { url: 'https://192.168.1.41:8080/', method: 'POST' }), 'ask')
   assert.notEqual(decide('http_check', { url: 'http://x/' }, 'safe', DUTY, [], '', null), 'allow')
 
   let target = 0
@@ -181,5 +181,5 @@ test('round 3: isWatchPs numeric param values before host target', () => {
 
 test('round 2: http_check is watch-only', () => {
   for (const m of ['safe', 'ask_all', 'full']) assert.notEqual(decide('http_check', { url: 'http://x/' }, m, DUTY, [], '', null), 'allow', m)
-  assert.equal(w('http_check', { url: 'https://192.168.1.41:8090/' }), 'allow')
+  assert.equal(w('http_check', { url: 'https://192.168.1.41:8080/' }), 'allow')
 })

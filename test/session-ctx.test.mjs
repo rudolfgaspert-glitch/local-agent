@@ -110,3 +110,13 @@ test('chatCompletionStream returns usage from the final SSE chunk', async () => 
     await new Promise((r) => server.close(r))
   }
 })
+
+import { healHandoff } from '../src/session-ctx.js'
+test('healHandoff: снимает acceptedTo, если чата нет', () => {
+  assert.deepEqual(healHandoff({ summary: 's', acceptedTo: 'x' }, false), { summary: 's' })
+  const keep = { summary: 's', acceptedTo: 'x' }
+  assert.equal(healHandoff(keep, true), keep)
+  assert.equal(healHandoff(null, false), null)
+  const open = { summary: 's' }
+  assert.equal(healHandoff(open, false), open)
+})

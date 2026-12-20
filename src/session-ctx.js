@@ -35,3 +35,11 @@ export function handoffMessage({ template, oldTitle, oldId, summary, nextStep, b
   }
   return String(template).replace(/\{(\w+)\}/g, (m, key) => (Object.prototype.hasOwnProperty.call(values, key) ? values[key] : m))
 }
+
+// Самолечение карточки передачи: если новый чат (acceptedTo) не существует на диске, снять отметку.
+export function healHandoff(handoff, exists) {
+  if (!handoff || typeof handoff !== 'object' || !handoff.acceptedTo) return handoff
+  if (exists) return handoff
+  const { acceptedTo, ...rest } = handoff
+  return rest
+}

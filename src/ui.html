@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>__APP_TITLE__</title>
-<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABK0lEQVR42mNgQALS+lUO0vpV66X1q95L61f9pzJ+DzXbgQEdSOtXCUjrV82ngaW4MMguAWQH0NNyuCOQg/3/AGEHBmi8DJQD1jPQKMERnTAZBtByMMbrgN7pe/8fO33v/6qNZ/9r2jTR1wEgy5HB46fv/ruFTaafA0A+RwcfP32nuiNwOgAU7LhAYe0a2jsAFOdXbjzD6QhQFNE8ERIKCZAczR0AwrOXHMXpCFBaoSSHEF0OgOIdFwBFFc0dAMJJBUvAOQEbAMkNbwcMaBQMaCIcsGxISkEUkjwbL8YXQhQVxYQcSUwdQlFlVN+15T+xYMe+q9SvjmnqAGIaJCAxXOUCxVFALAY5AhQSIMdiwyA5C89uvIlwwBulA94sH9iOyYB3zQZF53Qgu+cAHKw6bf8EI4sAAAAASUVORK5CYII="><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAJISURBVFhHY0AGfDWpEbw16dP5atKOA/F/amLemrTzvNVpy/mqUjKg1iEAf328AG9N6nZsGmmEj/PXpytArWdgoLPlYAwKEYb6eA5wsGNTQAwWa8j+L9tSgFWOKFydVsEAjhdskgSw88yO/y8+f/z/4fvX/5lrF2BVQwQ+DgqB61gkCOIl547+h4HD925iVUMQV6d9BzoAiwQROHHlbKj1///3HdyOVQ0xmGwHgPCZx/f/P//0AascsZgiB4CC/uH7N1jliMWjDiDKASYT6/57ze3BwJeePf7/EpgVsclZT23GahY6xusAnZ7K/6ce3YWmddLBzVfPweUFNrNhGKcDQKXcpWePoEaRD0AFlWpHCVY7QBinA6KWToMaQTmo37UOqx0gjNMBIE3IABScbXs3/d996wpUBBOAogubGlCpic0OEMbpgPZ9m6Ha//9fc+kUilzBpqVQGQSYe/IAihpkD1DsAGwpGhS3yABbPH///QssR7EDQNkQXR5UEyIDbNUyzJEUOwC9ssGWQEFxj6wmc90CqAwVHAACoHQAsmTq0T3woEUHMDWg9IAMqOIASgBZDkDPhpQAshxAzYIIFJrY7ABhnA4AFcWgwodSAEovoDoFmx0gjNMBIAzK/5Q4ApRVQTUjNrNhGNQqfo9NAhmDajT06pYYDApFbOYh4wHplCBw6nVgCKQ2YJekA65Nm88A6h6R2zegCFenPueqz5IA9w35q1IMQAJYFdIAg9NddZoH2HIYgPSQQV1zGoYG0JOgriDc5wwMDADPEH57adedKQAAAABJRU5ErkJggg=="><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#14161a; --panel:#1c1f26; --line:#2b303a; --text:#e3e6eb; --dim:#8a919e; --acc:#4c8dff; --ok:#3ecf6e; --bad:#ef5350; --warn:#e8b13a; }
   * { box-sizing: border-box; }
@@ -110,6 +110,10 @@
   #feed { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; }
   .msg { max-width: 860px; padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
   .msg.user { align-self: flex-end; background: #25406f; }
+  .msg.user.queued { opacity: .6; border: 1px dashed #8fa6cf; }
+  .msg.user .qlabel { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--dim); }
+  .msg.user .qx { margin-left: 8px; padding: 0 6px; line-height: 16px; border-radius: 8px; font-size: 13px; }
+  #queueSend { display: none; margin-bottom: 6px; align-self: flex-start; }
   .msg .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .msg .pics img { max-width: 260px; max-height: 200px; border-radius: 6px; cursor: zoom-in; }
   #thumbs { display: none; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
@@ -161,6 +165,10 @@
   pre.code button { position: absolute; top: 4px; right: 4px; padding: 2px 8px; font-size: 12px; }
   .speaker-tag { align-self: flex-start; color: var(--dim); font-size: 11.5px; letter-spacing: .02em; margin-top: 4px; }
   .phase-line { align-self: stretch; color: var(--dim); font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; border-top: 1px dashed var(--border, #444); padding-top: 4px; margin-top: 8px; }
+  details.pgrp { align-self: stretch; display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--border, #444); margin-top: 8px; padding-top: 4px; }
+  details.pgrp > summary { cursor: pointer; color: var(--dim); font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; user-select: none; }
+  details.pgrp[open] > summary { margin-bottom: 6px; }
+  details.pgrp > .pgbody { display: flex; flex-direction: column; gap: 8px; }
   .think { align-self: flex-start; max-width: 860px; color: var(--dim); font-size: 12.5px; }
   .md-tablewrap { overflow-x: auto; max-width: 100%; margin: 6px 0; }
   .md-table { border-collapse: collapse; }
@@ -446,6 +454,7 @@
   <div id="handoffCard"></div>
   <div id="plan"></div>
   <div id="status"></div>
+  <button id="queueSend" data-i18n="ui.queuedSend">Отправить сейчас</button>
   <div id="thumbs"></div>
   <div class="inputrow">
     <textarea id="input" placeholder="Напишите задачу. Enter — отправить, Shift+Enter — новая строка" data-i18n-ph="ui.inputPlaceholder"></textarea>
@@ -480,6 +489,36 @@
     stopThink();
     live = null;
   }
+  // Рабочие этапы потока двух коллег складываются в сворачиваемые блоки (<details>); итог, вопрос владельцу и ошибки остаются снаружи.
+  var grp = null; // текущий открытый блок {det, body, sum, phase, tools, who}
+  function phaseName(ph) { return I('ui.phase' + String(ph).charAt(0).toUpperCase() + String(ph).slice(1)); }
+  function grpTitle(g) {
+    var t = phaseName(g.phase);
+    var names = [];
+    ['logic', 'engineer'].forEach(function (w) { if (g.who[w]) names.push(I(w === 'engineer' ? 'ui.peerEngineer' : 'ui.peerLogic')); });
+    if (names.length) t += ' \u00b7 ' + names.join(', ');
+    if (g.tools) t += ' \u00b7 \u2699 ' + g.tools;
+    return t;
+  }
+  function grpRefresh(g) { g.sum.textContent = grpTitle(g); }
+  function closeGroup() {
+    if (grp) { grp.det.open = false; grp = null; }
+  }
+  function openGroup(phase, open) {
+    closeGroup();
+    var det = document.createElement('details');
+    det.className = 'pgrp';
+    var sum = document.createElement('summary');
+    var body = document.createElement('div');
+    body.className = 'pgbody';
+    det.appendChild(sum); det.appendChild(body);
+    det.open = !!open;
+    grp = { det: det, body: body, sum: sum, phase: phase, tools: 0, who: {} };
+    grpRefresh(grp);
+    feed.appendChild(det);
+    return grp;
+  }
+  function host() { return grp ? grp.body : feed; }
 
   // Строки интерфейса: словарь T подставляет сервер (__I18N__) для языка, выбранного в настройках.
   // var T = { ... }; T['ui.save'] — значение; отсутствует ключ -> возвращается ключ.
@@ -517,7 +556,7 @@
   function updJump() { jumpBtn.style.display = pinned ? 'none' : 'block'; }
   function atBottom() { return pinned; }
   function scroll() { feed.scrollTop = feed.scrollHeight; pinned = true; updJump(); }
-  function add(el, force) { feed.appendChild(el); if (force || pinned) scroll(); else updJump(); return el; }
+  function add(el, force) { host().appendChild(el); if (force || pinned) scroll(); else updJump(); return el; }
   feed.addEventListener('scroll', function () { pinned = nearBottom(); updJump(); });
   feed.addEventListener('load', function () { if (pinned) scroll(); }, true);
   jumpBtn.addEventListener('click', scroll);
@@ -703,6 +742,17 @@
     box.innerHTML = '';
     if (!h || !h.summary) { box.style.display = 'none'; renderCtx(ctxData); return; }
     box.style.display = 'block';
+    var x = document.createElement('button');
+    x.textContent = '\u00d7';
+    x.title = I('ui.handoffDismiss');
+    x.style.cssText = 'float:right;padding:0 8px;line-height:18px';
+    x.onclick = function () {
+      api('/api/chats/handoff/dismiss', { id: currentId }).then(function (r) {
+        if (r.status === 200) renderHandoff(null);
+        else loadCurrent();
+      });
+    };
+    box.appendChild(x);
     box.appendChild(div('ht', I('handoff.cardTitle')));
     box.appendChild(div('hs', String(h.summary) + (h.nextStep ? '\n\n' + String(h.nextStep) : '')));
     if (h.acceptedTo) {
@@ -712,7 +762,7 @@
       a.onclick = function () {
         api('/api/chats/open', { id: h.acceptedTo }).then(function (r) {
           if (r.status === 200) loadCurrent();
-          else add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+          else { loadCurrent(); add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); }
         });
       };
       box.appendChild(a);
@@ -774,11 +824,11 @@
 
   function setBusy(v) {
     if (!v) {
-      cancelPending(); endLive();
+      cancelPending(); endLive(); closeGroup();
       Object.keys(tools).forEach(function (k) { stopTimer(tools[k]); });
     }
     busy = v;
-    sendBtn.disabled = v;
+    updQueueBtn();
     $('chatConn').disabled = v;
     $('chatPeer').disabled = v;
     stopBtn.style.display = v ? '' : 'none';
@@ -887,11 +937,52 @@
     }).catch(function () {});
   }
   var pendingShown = {};
+  var pageVersion = null;
   function connect() {
     es = new EventSource('/api/events');
+    es.addEventListener('hello', function (e) {
+      var v = '';
+      try { v = JSON.parse(e.data).version; } catch (err) { return; }
+      if (pageVersion === null) { pageVersion = v; return; }
+      if (!v || v === pageVersion) return;
+      // сервер на другой версии: перезагрузить окно, не чаще раза в 30 с
+      var last = Number(sessionStorage.getItem('la.reloadAt') || 0);
+      if (Date.now() - last < 30000) return;
+      sessionStorage.setItem('la.reloadAt', String(Date.now()));
+      saveDraft();
+      location.reload();
+    });
     es.onopen = function () { connectionBack(); poll(); };
     es.addEventListener('mode', function (e) { try { setModeSelect(JSON.parse(e.data).mode); } catch (err) { /* ignore */ } });
     es.addEventListener('chat_state', function () { refreshChats(); });
+    es.addEventListener('queue_taken', function (e) {
+      try {
+        var d = JSON.parse(e.data);
+        if (d.chatId && currentId && d.chatId !== currentId) return;
+        closeGroup(); endLive();
+        (d.items || []).forEach(function (it) {
+          takenIds[it.id] = true;
+          var el = feed.querySelector('.msg.user.queued[data-qid="' + it.id + '"]');
+          if (!el) return;
+          unqueue(el);
+          feed.appendChild(el);
+        });
+        if (atBottom()) scroll();
+        updQueueBtn();
+      } catch (err) { /* ignore */ }
+    });
+    es.addEventListener('queue', function (e) {
+      try {
+        var d = JSON.parse(e.data);
+        if (d.chatId && currentId && d.chatId !== currentId) return;
+        var ids = {};
+        (d.items || []).forEach(function (it) { ids[it.id] = true; });
+        Array.prototype.slice.call(feed.querySelectorAll('.msg.user.queued[data-qid]')).forEach(function (el) {
+          if (!ids[el.dataset.qid]) el.parentNode.removeChild(el);
+        });
+        updQueueBtn();
+      } catch (err) { /* ignore */ }
+    });
     es.addEventListener('busy', function (e) { setBusy(JSON.parse(e.data) === true); });
     es.addEventListener('shutdown', function () { shuttingDown = true; window.close(); });
     es.addEventListener('iteration', function (e) { step = JSON.parse(e.data).iteration; updStatus(); endLive(); });
@@ -900,7 +991,8 @@
         var sp = JSON.parse(e.data).speaker;
         var stick = atBottom();
         endLive();
-        feed.appendChild(div('speaker-tag', I(sp === 'engineer' ? 'ui.peerEngineer' : 'ui.peerLogic')));
+        if (grp) { grp.who[sp === 'engineer' ? 'engineer' : 'logic'] = true; grpRefresh(grp); }
+        host().appendChild(div('speaker-tag', I(sp === 'engineer' ? 'ui.peerEngineer' : 'ui.peerLogic')));
         if (stick) scroll();
       } catch (err) { /* ignore */ }
     });
@@ -909,7 +1001,8 @@
         var ph = JSON.parse(e.data).phase;
         var stick = atBottom();
         endLive();
-        feed.appendChild(div('phase-line', I('ui.phase' + String(ph).charAt(0).toUpperCase() + String(ph).slice(1))));
+        if (ph === 'await' || ph === 'finish') { closeGroup(); feed.appendChild(div('phase-line', phaseName(ph))); }
+        else openGroup(ph, true);
         if (stick) scroll();
       } catch (err) { /* ignore */ }
     });
@@ -927,11 +1020,11 @@
             box.textContent = thinkPhrase(idx);
           }, 3000);
           think = { box: box, timer: timer };
-          if (live) feed.insertBefore(box, live); else feed.appendChild(box);
+          if (live) live.parentNode.insertBefore(box, live); else host().appendChild(box);
         }
       } else {
         stopThink();
-        if (!live) { live = div('msg agent live'); feed.appendChild(live); }
+        if (!live) { live = div('msg agent live'); host().appendChild(live); }
         live.textContent += d.text;
       }
       if (stick) scroll();
@@ -941,6 +1034,7 @@
       endLive();
       var t = makeToolCard(d.name, d.args, d.auto);
       tools[d.id] = t;
+      if (grp) { grp.tools++; grpRefresh(grp); }
       if (d.name === 'run_command') {
         t.started = Date.now();
         t.live = document.createElement('span');
@@ -1047,15 +1141,15 @@
     });
     es.addEventListener('reply', function (e) {
       var d = JSON.parse(e.data);
-      cancelPending();
+      cancelPending(); closeGroup();
       var final = renderAgent(d.text);
-      if (live) { feed.replaceChild(final, live); if (atBottom()) scroll(); } else add(final);
+      if (live) { live.parentNode.replaceChild(final, live); if (atBottom()) scroll(); } else add(final);
       endLive();
       refreshChats();
     });
     es.addEventListener('error', function (e) {
       if (!(e && e.data)) { connectionLost(); return; }
-      if (e && e.data) { cancelPending(); endLive(); }
+      if (e && e.data) { cancelPending(); endLive(); closeGroup(); }
       if (e && e.data) add(div('msg err', I('ui.error') + ' ' + JSON.parse(e.data).message));
     });
   }
@@ -1063,16 +1157,51 @@
   // ---- действия ----
   function send() {
     var text = input.value.trim();
-    if ((!text && attached.length === 0) || busy) return;
+    if (!text && attached.length === 0) return;
     var imgs = attached.slice();
     input.value = '';
+    try { localStorage.removeItem(draftKey(currentId)); } catch (e) {}
     attached = [];
     renderThumbs();
-    add(userMsg(text, imgs), true);
+    var bubble = add(userMsg(text, imgs), true);
     api('/api/chat', { message: text, images: imgs }).then(function (r) {
-      if (r.status !== 202) add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+      if (r.status !== 202) { add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status))); return; }
+      if (r.data && r.data.queued && r.data.id && !takenIds[r.data.id]) { markQueued(bubble, r.data.id); updQueueBtn(); }
     });
   }
+  // ---- очередь сообщений во время хода ----
+  var takenIds = {};
+  function markQueued(el, id) {
+    el.classList.add('queued');
+    el.dataset.qid = id;
+    var lab = document.createElement('span');
+    lab.className = 'qlabel';
+    lab.textContent = I('ui.queuedLabel');
+    var x = document.createElement('button');
+    x.className = 'qx';
+    x.textContent = '\u00d7';
+    x.title = I('ui.queuedRemove');
+    x.onclick = function () {
+      api('/api/queue/remove', { id: id }).then(function (r) {
+        if (r.status === 200 || r.status === 404) { if (el.parentNode) el.parentNode.removeChild(el); updQueueBtn(); }
+      });
+    };
+    el.appendChild(lab); el.appendChild(x);
+  }
+  function unqueue(el) {
+    el.classList.remove('queued');
+    delete el.dataset.qid;
+    Array.prototype.slice.call(el.querySelectorAll(':scope > .qlabel, :scope > .qx')).forEach(function (n) { el.removeChild(n); });
+  }
+  function updQueueBtn() {
+    var n = feed.querySelectorAll('.msg.user.queued[data-qid]').length;
+    $('queueSend').style.display = (n > 0 && !busy) ? 'block' : 'none';
+  }
+  $('queueSend').onclick = function () {
+    api('/api/queue/send').then(function (r) {
+      if (r.status !== 200) add(div('msg err', I('ui.error') + ' ' + ((r.data && r.data.error) || r.status)));
+    });
+  };
   // ---- картинки ----
   var MAX_IMAGES = 6, MAX_SIDE = 1568;
   var attached = [];
@@ -1172,6 +1301,19 @@
   };
   // ---- чаты ----
   var currentId = null;
+  function draftKey(id) { return 'la.draft.' + (id || ''); }
+  function saveDraft() {
+    if (!currentId) return;
+    try {
+      if (input.value) localStorage.setItem(draftKey(currentId), input.value);
+      else localStorage.removeItem(draftKey(currentId));
+    } catch (e) {}
+  }
+  function restoreDraft() {
+    try { input.value = localStorage.getItem(draftKey(currentId)) || ''; } catch (e) {}
+  }
+  input.addEventListener('input', saveDraft);
+  window.addEventListener('beforeunload', saveDraft);
   function fmtDate(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
@@ -1186,9 +1328,10 @@
     d.title = state === 'error' ? I('work.stateError') : I('ui.state_' + state);
     return d;
   }
-  function workerState(st) {
+  function workerState(st, resumeAt) {
     if (st === 'running') return 'working';
-    if (st === 'waiting' || st === 'paused') return 'attention';
+    if (st === 'waiting' || (st === 'paused' && !resumeAt)) return 'attention';
+    if (st === 'paused') return 'idle';
     if (st === 'failed') return 'error';
     if (st === 'done' || st === 'stopped' || st === 'accepted') return 'done';
     return 'idle';
@@ -1268,12 +1411,52 @@
     };
   });
   var chatsData = [];
+  function chatFolded() {
+    try { var f = JSON.parse(localStorage.getItem('la.chatFold') || '[]'); return Array.isArray(f) ? f : []; } catch (e) { return []; }
+  }
+  function toggleChatFold(id) {
+    var f = chatFolded();
+    var i = f.indexOf(id);
+    if (i >= 0) f.splice(i, 1); else f.push(id);
+    try { localStorage.setItem('la.chatFold', JSON.stringify(f)); } catch (e) { /* ignore */ }
+    renderChatList();
+  }
   function renderChatList() {
     var list = $('chatList');
     list.innerHTML = '';
+    var folded = chatFolded();
+    // путь от корня к текущему чату не сворачивается
+    var onPath = {};
+    var curIdx = -1;
+    chatsData.forEach(function (c, i) { if (c.id === currentId) curIdx = i; });
+    if (curIdx >= 0) {
+      var pd = chatsData[curIdx].depth || 0;
+      onPath[currentId] = true;
+      for (var j = curIdx - 1; j >= 0 && pd > 0; j--) {
+        var jd = chatsData[j].depth || 0;
+        if (jd < pd) { onPath[chatsData[j].id] = true; pd = jd; }
+      }
+    }
+    var hideBelow = -1;
     chatsData.forEach(function (c) {
+      var depth = c.depth || 0;
+      if (hideBelow >= 0) { if (depth > hideBelow) return; hideBelow = -1; }
+      var kids = c.kids || 0;
+      var isFolded = kids > 0 && folded.indexOf(c.id) >= 0 && !onPath[c.id];
+      if (isFolded) hideBelow = depth;
       var item = div('chatItem' + (c.id === currentId ? ' cur' : ''));
+      item.style.paddingLeft = (8 + Math.min(depth, 6) * 14) + 'px';
       var tt = div('t');
+      if (kids > 0) {
+        var fold = document.createElement('span');
+        fold.className = 'fold';
+        fold.textContent = isFolded ? '\u25b8' : '\u25be';
+        fold.style.cursor = 'pointer';
+        fold.style.flex = 'none';
+        fold.style.width = '14px';
+        fold.onclick = function (ev) { ev.stopPropagation(); toggleChatFold(c.id); };
+        tt.appendChild(fold);
+      }
       var sd = stateDot(reviewRun[c.id] ? 'working' : c.state);
       if (sd) tt.appendChild(sd);
       tt.appendChild(div('tt', c.title));
@@ -1322,6 +1505,12 @@
   }
   function refreshChats() {
     return fetch('/api/chats').then(function (r) { return r.json(); }).then(function (d) {
+      var prevId = currentId;
+      if (prevId === null || prevId !== d.currentId) {
+        if (prevId) saveDraft();
+        currentId = d.currentId;
+        restoreDraft();
+      }
       currentId = d.currentId;
       chatsData = d.chats || [];
       chatIds = chatsData.map(function (c) { return c.id; });
@@ -1349,7 +1538,45 @@
     var results = {};
     history.forEach(function (m) { if (m.role === 'tool') results[m.tool_call_id] = m.content; });
     var reviewN = 0;
-    history.forEach(function (m) {
+    grp = null;
+    // Ход потока коллег в истории: метки [Логик · изучение] и т.п. (ui.peerStudyLogic, ui.peerStudyEngineer, ui.peerPlan, ui.peerReviewLogic, ui.peerObjection)
+    // и рабочие реплики исполнения/доработки (между ними и меткой проверки нет реплики пользователя).
+    var PEER_LABELS = [
+      ['ui.peerStudyLogic', 'study', 'logic'], ['ui.peerStudyEngineer', 'study', 'engineer'], ['ui.peerPlan', 'discuss', ''],
+      ['ui.peerReviewLogic', 'review', 'logic'], ['ui.peerObjection', 'review', 'engineer']
+    ];
+    function peerLabel(m) {
+      if (m.role !== 'assistant' || typeof m.content !== 'string') return null;
+      for (var li = 0; li < PEER_LABELS.length; li++) {
+        var lb = T[PEER_LABELS[li][0]];
+        if (lb && m.content.indexOf(lb) === 0) return PEER_LABELS[li];
+      }
+      return null;
+    }
+    var peerSeen = false;
+    function reviewAhead(from) {
+      for (var k = from + 1; k < history.length; k++) {
+        if (history[k].role === 'user') return false;
+        var pl = peerLabel(history[k]);
+        if (pl && pl[1] === 'review' && pl[2] === 'logic') return true;
+      }
+      return false;
+    }
+    function peerGroup(phase, who) {
+      if (!grp || grp.phase !== phase) openGroup(phase, false);
+      if (who) grp.who[who] = true;
+      return grp;
+    }
+    history.forEach(function (m, mi) {
+      var pl = peerLabel(m);
+      var work = false;
+      if (pl) { peerSeen = true; peerGroup(pl[1], pl[2]); work = true; }
+      else if (peerSeen && m.role === 'assistant' && (m.content || (m.tool_calls || []).length) && reviewAhead(mi)) {
+        peerGroup(grp && grp.phase === 'review' ? 'rework' : (grp && grp.phase === 'rework' ? 'rework' : 'exec'), 'engineer');
+        work = true;
+      }
+      if (m.role === 'tool') { /* результат подставляется в карточку вызова */ }
+      else if (!work) closeGroup();
       if (m.role === 'user') {
         var uc = '', pics = [];
         if (typeof m.content === 'string') uc = m.content;
@@ -1374,10 +1601,13 @@
           var t = makeToolCard(tc.function.name, args, false);
           var res = results[tc.id];
           t.body.textContent = res == null ? I('ui.noResult') : (res.length > 2000 ? res.slice(0, 2000) + '…' : res);
+          if (grp) grp.tools++;
           add(t.card);
         });
       }
+      if (grp) grpRefresh(grp);
     });
+    closeGroup();
     scroll();
   }
   function loadCurrent() {
@@ -1386,6 +1616,13 @@
       attLevel = c.attention || 'normal';
       renderAttention(attLevel);
       renderHistory(c.history || []);
+      takenIds = {};
+      (c.queue || []).forEach(function (it) {
+        var el = userMsg(it.text, it.images);
+        feed.appendChild(el);
+        markQueued(el, it.id);
+      });
+      updQueueBtn();
       renderPlan(c.todo || []);
       renderCtx(c.ctx || null);
       renderHandoff(c.handoff || null);
@@ -1897,11 +2134,15 @@
   function workerRow(w) {
     var row = div('wk');
     var wt = div('wt', w.title);
-    var wd = stateDot(workerState(w.status));
+    var wd = stateDot(workerState(w.status, w.resumeAt));
     if (wd) wt.insertBefore(wd, wt.firstChild);
     row.appendChild(wt);
     var m = div('wm');
-    var b = document.createElement('span'); b.className = 'badge ' + w.status; b.textContent = I('ui.st_' + w.status);
+    var b = document.createElement('span'); b.className = 'badge ' + w.status;
+    var stxt = I('ui.st_' + w.status);
+    if (w.status === 'paused' && w.resumeAt) stxt += ' ⏰ ' + new Date(w.resumeAt).toLocaleString(undefined, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (w.dailyTurns > 0) stxt += ' · ' + (w.turnsDay && w.turnsDay.n || 0) + '/' + w.dailyTurns;
+    b.textContent = stxt;
     m.appendChild(b);
     m.appendChild(document.createTextNode(' ' + connLabel(w.connectionId) + ' \u00b7 ' + fmtClock(w.updatedAt) + (w.reportPending ? ' \u00b7 ' + I('ui.reportWaiting') : '')));
     row.appendChild(m);
@@ -1944,8 +2185,8 @@
       }
       if (tools.firstChild) box.appendChild(tools);
       var groups = [
-        ['work.grpWorking', wsAct.filter(function (w) { return w.status === 'running'; })],
-        ['work.grpAttention', wsAct.filter(function (w) { return w.status === 'waiting' || w.status === 'paused'; })],
+        ['work.grpWorking', wsAct.filter(function (w) { return w.status === 'running' || (w.status === 'paused' && w.resumeAt); })],
+        ['work.grpAttention', wsAct.filter(function (w) { return w.status === 'waiting' || (w.status === 'paused' && !w.resumeAt); })],
         ['work.grpDone', wsAct.filter(function (w) { return isFinishedW(w.status); })]
       ];
       var any = false;

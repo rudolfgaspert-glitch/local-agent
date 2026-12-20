@@ -228,6 +228,11 @@ async function runTurn(userMessage, history, opts) {
     const notice = typeof opts.ctxNotice === 'function' ? opts.ctxNotice() : ''
     if (notice) history.push({ role: 'user', content: '[session] ' + notice })
   }
+  // сообщения владельца, пришедшие во время хода: входят в историю после результатов инструментов
+  const pushQueued = () => {
+    const items = typeof opts.takeQueued === 'function' ? opts.takeQueued() : []
+    for (const item of Array.isArray(items) ? items : []) history.push({ role: 'user', content: item })
+  }
   pushCtxNotice()
 
   let reasoning = ''
@@ -356,6 +361,7 @@ async function runTurn(userMessage, history, opts) {
       }
 
       if (signal?.aborted) return stopped(reasoning, iteration)
+      pushQueued()
       pushCtxNotice()
       continue
     }

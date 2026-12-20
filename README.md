@@ -142,6 +142,28 @@ server-zfs  | ssh   | server1 :: zpool status -x             | содержит 
 - Новые языки интерфейса: французский, хинди, японский (всего 10: ru, de, en, zh, es, pt, it, fr, hi, ja).
 - «Выход» в трее теперь закрывает и окно программы.
 
+## Контекст и передача (с версии 1.3.1)
+
+- В окне видно, сколько контекста занято: «Контекст: Xk / Yk».
+- Когда чат разросся, агент предлагает передать суть в новую сессию (handoff): краткая сводка уходит в свежий чат, старый остаётся как есть.
+
+## Долгие задачи, значок, коллеги (с версии 1.3.1)
+
+- Долгие задачи на несколько дней с дневной нормой: агент делает свою часть каждый день и продолжает на следующий.
+- Новый белый значок программы; закрепление на панели задач теперь держится за нужным значком.
+- Коллеги: простые задачи идут без лишних этапов, подтверждение «да» нужно только при РИСК в полном режиме.
+
+## Дерево чатов и очередь (с версии 1.3.2)
+
+- Продолжения чатов показываются деревом со сворачиванием.
+- Сообщения, отправленные во время хода агента, встают в очередь («ждёт»); агент читает их между шагами.
+- Окно само перезагружается, когда версия программы изменилась.
+
+## Передача сессии (с версии 1.3.3)
+
+- Передача в новый чат больше не теряется при перезапуске: свежий чат сохраняется сразу.
+- Карточку передачи можно закрыть крестиком.
+
 ## English
 
 Local Agent is a Windows desktop chat agent for any OpenAI-compatible LLM server (llama.cpp, Ollama, LM Studio, ...). It reads and edits files, runs PowerShell commands, searches code and can optionally use SSH.
@@ -244,6 +266,28 @@ Cost: an ordinary task takes roughly 6-10 model requests instead of 1-3; with pa
 
 - New interface languages: French, Hindi, Japanese (10 in total: ru, de, en, zh, es, pt, it, fr, hi, ja).
 - Tray «Quit» now closes the window too.
+
+## Context and handoff (since 1.3.1)
+
+- The window shows how much context is used: "Context: Xk / Yk".
+- When a chat grows large, the agent offers a handoff: a short summary goes into a fresh session, the old chat stays untouched.
+
+## Long tasks, icon, colleagues (since 1.3.1)
+
+- Long tasks over several days with a daily norm: the agent does its share each day and continues the next.
+- New white app icon; taskbar pinning now sticks to the right icon.
+- Colleagues: simple tasks skip extra stages; the "yes" gate is only needed for RISK in full mode.
+
+## Chat tree and queue (since 1.3.2)
+
+- Chat continuations are shown as a tree with folding.
+- Messages sent during a turn queue as "waiting"; the agent reads them between steps.
+- The window reloads itself when the program version changes.
+
+## Session handoff (since 1.3.3)
+
+- A handoff to a new chat is no longer lost on restart: the fresh chat is saved at once.
+- The handoff card can be closed with ×.
 
 ## Лицензия / License
 

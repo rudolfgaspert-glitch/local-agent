@@ -663,7 +663,7 @@ const baseToolDefinitions = [
     type: 'function',
     function: {
       name: 'http_check',
-      description: 'Один HTTP-запрос без редиректов (самоподписанные сертификаты принимаются). Пример: http_check {url:"https://192.168.1.10:8090/", method:"GET"}. Возвращает status, ms, bytes, cert_days_left; тело — только первые 300 символов при коде не 2xx/3xx.',
+      description: 'Один HTTP-запрос без редиректов (самоподписанные сертификаты принимаются). Пример: http_check {url:"https://192.168.1.10:8080/", method:"GET"}. Возвращает status, ms, bytes, cert_days_left; тело — только первые 300 символов при коде не 2xx/3xx.',
       parameters: {
         type: 'object',
         properties: {

@@ -7,6 +7,7 @@ import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolveTrayIcon, startTray } from './tray.js'
 import { profile } from './profile.js'
+import { tagAppWindows } from './winappid.js'
 import { config, applyConnection, applyPrompt, normalizeSkillDirs, normalizeHosts, normalizeWinHosts, saveWinPass, hasWinPass,settingsFile, saveApiKey, getApiKey, hasApiKey, isLang, normalizeBaseUrl, getConnection, connVision, saveConnKey, getConnKey, hasConnKey, deleteConnKey, appDataDir } from './config.js'
 import { scanSkills } from './skills.js'
 import { usageToday } from './llm.js'
@@ -14,7 +15,7 @@ import { LANGS, DEFAULT_LANG, t, dict, currentLang } from './i18n/index.js'
 import { runSetup, detectSetupMode } from './setup.js'
 import { findAppBrowser, openAppWindow, closeAppWindows } from './browser.js'
 import { runAgentTurn, defaultToolRules } from './agent.js'
-import { runPeerFlow, askColleague, dutyPeerConn, ASK_COLLEAGUE_TOOL } from './peer-flow.js'
+import { runPeerFlow, isOwnerYes, askColleague, dutyPeerConn, ASK_COLLEAGUE_TOOL } from './peer-flow.js'
 import { executeTool } from './tools.js'
 import { memWrite } from './memcenter.js'
 import { sendNtfy, sendNtfyWithRetry } from './ntfy.js'
@@ -23,8 +24,9 @@ import { parseWatch, runPhaseA, applyResults, applyObservations, planNotificatio
 import { decide } from './policy.js'
 import { listJobs, jobStatus, stopJob, killAllJobs, removeJob, clearFinishedJobs, turnContext } from './jobs.js'
 import { initWorkers, resetReviews, createWorker, listWorkers, getWorker, sendMessage, stopWorker, resumeWorker, resumeAllOnStart, activeCount, hideWorker, archiveFinishedWorkers, startArchiveTimer, computeChatCounts, buildAttentionAll, workersDueForCheck, markChecked, updateMorningItem, listDutyMorning, repointDutyMorning, addMorningItem, workerLog, acceptWorker, listMorning, resolveMorning, resolveWorkerConnection, REVIEW_MARK, shouldStartReview, reviewBlockReason, reviewStopReason, applyRoundResult, buildReviewPrompt, newSeries, addProposal, addDeferred, normTitle } from './workers.js'
-import { newChat, saveChat, loadChat, listChats, trashChat, makeTitle } from './chats.js'
-import { ctxState, ctxNoticeText, handoffMessage, estimateTokens } from './session-ctx.js'
+import { newChat, saveChat, loadChat, listChats, trashChat, makeTitle, chatTree } from './chats.js'
+import { combineQueued, itemContent, QUEUE_LIMIT } from './queue.js'
+import { ctxState, ctxNoticeText, handoffMessage, estimateTokens, healHandoff } from './session-ctx.js'
 import { logTurn } from './memcenter.js'
 import { saveSecret, deleteSecret, listSecrets, refreshSecretCache, getSecret } from './secrets.js'
 import { qrSvg } from './qr.js'
@@ -196,6 +198,7 @@ if (!SETUP_MODE) {
 // ---------- состояние ----------
 let chat = SETUP_MODE ? null : openInitialChat()
 let history = chat ? chat.history : []
+if (chat && healChatHandoff(chat)) { try { saveChat(chat) } catch { /* ignore */ } }
 
 function openInitialChat() {
   const list = listChats()
@@ -212,8 +215,19 @@ function openInitialChat() {
   return newChat(process.cwd())
 }
 
+function healChatHandoff(c) {
+  const to = c?.handoff?.acceptedTo
+  if (!to) return false
+  let exists = true
+  try { loadChat(to) } catch { exists = false }
+  if (exists) return false
+  c.handoff = healHandoff(c.handoff, false)
+  return true
+}
+
 function switchTo(next) {
   endSeries('chat switched')
+  const healed = healChatHandoff(next)
   chat = next
   history = chat.history
   if (chat.cwd && fs.existsSync(chat.cwd)) {
@@ -228,6 +242,7 @@ function switchTo(next) {
   setTimeout(deliverPending, 300) // отчёты, ждавшие этот чат
   if (checkWaiting.has(chat.id)) setTimeout(() => { try { checkWorkersTick() } catch { /* ignore */ } }, 500)
   broadcast('ctx', ctxPayload(chat))
+  if (healed) persist()
 }
 
 function persist() {
@@ -321,7 +336,7 @@ function computeNeedBlink() {
     next.set(w.id, w.status)
     const prev = workerPrev.get(w.id)
     if (!focused && prev && prev !== w.status && WORKER_ENDED.includes(w.status)) workerFinishedUnseen = true
-    if (WORKER_ATTN.includes(w.status)) attn = true
+    if (WORKER_ATTN.includes(w.status) && !(w.status === 'paused' && w.resumeAt)) attn = true
   }
   workerPrev = next
   if (focused) { workerFinishedUnseen = false; return false }
@@ -439,7 +454,7 @@ function gitBranch(cwd) {
 
 // ---------- исполнители (субагенты) ----------
 const WORKER_TOOLS = [
-  { type: 'function', function: { name: 'worker_start', description: 'Start a background worker agent (subagent) with a task. Returns its id.', parameters: { type: 'object', properties: { title: { type: 'string' }, task: { type: 'string', description: 'Full task text for the worker.' }, cwd: { type: 'string', description: 'Working folder (default: current).' }, connectionId: { type: 'string', description: 'Connection id for the worker. Prefer a cheaper/local model than your own.' } }, required: ['title', 'task'] } } },
+  { type: 'function', function: { name: 'worker_start', description: 'Start a background worker agent (subagent) with a task. Returns its id. For long multi-day tasks set daily_turns.', parameters: { type: 'object', properties: { title: { type: 'string' }, task: { type: 'string', description: 'Full task text for the worker.' }, cwd: { type: 'string', description: 'Working folder (default: current).' }, connectionId: { type: 'string', description: 'Connection id for the worker. Prefer a cheaper/local model than your own.' }, daily_turns: { type: 'integer', description: 'For a long multi-day task (days or weeks): max model turns per day. When reached the worker pauses and continues by itself after local midnight, until the task is done. Use it to spread work over N days within a daily API limit (turns per day ≈ daily request limit of the worker\'s connection minus a margin, or total turns needed / N days). Long tasks are workers with daily_turns, never the duty (attention) mode.' } }, required: ['title', 'task'] } } },
   { type: 'function', function: { name: 'worker_list', description: 'List workers with status.', parameters: { type: 'object', properties: {} } } },
   { type: 'function', function: { name: 'worker_view', description: 'Show a worker: status, progress, log tail, last messages.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } } },
   { type: 'function', function: { name: 'worker_message', description: 'Send a message to a worker.', parameters: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } } },
@@ -448,7 +463,7 @@ const WORKER_TOOLS = [
 ]
 
 function briefWorker(w) {
-  return { id: w.id, title: w.title, status: w.status, cwd: w.cwd, connectionId: w.connectionId, updatedAt: w.updatedAt, summary: w.summary || '' }
+  return { id: w.id, title: w.title, status: w.status, cwd: w.cwd, connectionId: w.connectionId, updatedAt: w.updatedAt, summary: w.summary || '', dailyTurns: w.dailyTurns || 0, resumeAt: w.resumeAt || null }
 }
 
 function messageText(m) {
@@ -498,7 +513,7 @@ async function execWorkerTool(name, args) {
         connections: conns.map((c) => ({ id: c.id, name: c.name, model: c.model, current: c.id === getConnection(chat?.connectionId)?.id }))
       }
     }
-    return briefWorker(createWorker({ title: a.title, task, cwd: phoneTurn ? PHONE_WORK : (a.cwd || process.cwd()), connectionId: pick.id || a.connectionId, parentChatId: chat?.id || '', turnMode: curTurnMode }))
+    return briefWorker(createWorker({ title: a.title, task, cwd: phoneTurn ? PHONE_WORK : (a.cwd || process.cwd()), connectionId: pick.id || a.connectionId, parentChatId: chat?.id || '', turnMode: curTurnMode, dailyTurns: a.daily_turns }))
   }
   if (name === 'worker_list') return { workers: listWorkers().filter((w) => !phoneTurn || w.turnMode === 'phone').map(briefWorker) }
   const id = String(a.id ?? '')
@@ -662,6 +677,7 @@ export function checkWorkersTick() {
 
 // ---------- ход агента ----------
 let currentTurn = null
+const pendingPlans = new Map() // chat.id -> { task, leader, studies, plan }: план ждёт решения владельца (только в памяти)
 let curTurnMode = '' // режим прав текущего хода ('phone' для хода с телефона); settings.mode не меняется
 export const STOP_GRACE_MS = 3000
 
@@ -715,12 +731,26 @@ async function startTurn(message, turnOpts = {}) {
       })
     }
     const peerConn = turnMode === '' && turnKind === 'owner' && chat.peerId && config.connections.some((c) => c.id === chat.peerId) ? getConnection(chat.peerId) : null
-    const runFn = peerConn ? (m, h, o) => runPeerFlow(m, h, o) : runAgentTurn
+    // Решение владельца: «да» после согласованного плана запускает выполнение; иной ответ — новая задача
+    const pendingPlan = peerConn ? pendingPlans.get(turnChatId) : null
+    if (turnMode === '' && turnKind === 'owner') pendingPlans.delete(turnChatId)
+    const resume = pendingPlan && isOwnerYes(message) ? pendingPlan : null
+    // сообщения владельца, пришедшие во время хода: забираются между шагами (только обычный ход без peer-flow)
+    const takeQueued = () => {
+      if (turn.detached || !Array.isArray(turnChat.queue) || turnChat.queue.length === 0) return []
+      const items = turnChat.queue.splice(0)
+      persist()
+      broadcast('queue_taken', { chatId: turnChat.id, items }) // до 'queue': окно сначала помечает забранные, потом убирает остальные
+      broadcast('queue', { chatId: turnChat.id, items: [] })
+      return items.map(itemContent)
+    }
+    const runFn = peerConn ? (m, h, o) => runPeerFlow(m, h, { ...o, mode: settings.mode, ...(resume ? { resume } : {}) }) : runAgentTurn
     const result = await turnContext.run({ chatId: turnChatId }, () => runFn(message, history, {
       signal,
       turnMode,
       ...(turnMode === 'phone' ? { cwd: PHONE_WORK } : {}),
       origin: turnOpts.origin || 'local',
+      ...(turnMode === '' && !peerConn ? { takeQueued } : {}),
       ...(isReviewTurn && turnSeries ? { reviewBackup: turnSeries.backup } : {}),
       conn: getConnection(chat.connectionId),
       onIteration: (i) => { if (turn.detached) return; flushDeltas(); broadcast('iteration', { iteration: i }) },
@@ -767,6 +797,7 @@ async function startTurn(message, turnOpts = {}) {
       ...(peerConn ? { peerConn, onSpeaker: (s) => { if (turn.detached) return; flushDeltas(); broadcast('speaker', { speaker: s }) }, onPhase: (p) => { if (turn.detached) return; flushDeltas(); broadcast('phase', { phase: p }) } } : {})
     }))
     if (turn.detached) return
+    if (result?.pending) pendingPlans.set(turnChatId, result.pending)
     flushDeltas()
     broadcast('reply', { text: result.text, reasoning: result.reasoning, iterations: result.iterations })
     logTurn('local-agent-' + chat.id, message, result.text)
@@ -791,8 +822,22 @@ async function startTurn(message, turnOpts = {}) {
       currentTurn = null
       curTurnMode = ''
       setBusy(false)
+      if (!turnFailed && !signal.aborted && turnChat === chat && Array.isArray(chat.queue) && chat.queue.length > 0) setImmediate(() => { if (!busy && chat === turnChat) startQueuedTurn() })
     }
   }
+}
+
+// Запуск хода из очереди: как обычное сообщение владельца. false — нечего запускать или занято.
+function startQueuedTurn() {
+  if (busy || !chat || !Array.isArray(chat.queue) || chat.queue.length === 0) return false
+  const items = chat.queue.splice(0)
+  persist()
+  broadcast('queue', { chatId: chat.id, items: [] })
+  resetReviews(chat.id)
+  beginSeries()
+  busy = true // занять сразу, до первого await
+  startTurn(combineQueued(items))
+  return true
 }
 
 // Принудительно завершить «зависший» ход: его поздние результаты игнорируются.
@@ -2643,6 +2688,7 @@ async function handle(req, res) {
           Connection: 'keep-alive'
         })
         res.write(': connected\n\n')
+        send(res, 'hello', { version: APP_VERSION })
         clients.add(res)
         everConnected = true
         noClientsSince = null
@@ -2673,15 +2719,37 @@ async function handle(req, res) {
         if (!message && images.length === 0) return json(res, 400, { error: t('ui.emptyMessage') })
         if (busy && isDutyTurn()) await interruptDuty() // сообщение владельца прерывает ход дежурства
         if (busy && isReviewRound()) await interruptRound() // сообщение владельца останавливает круг проверки
-        if (busy) return json(res, 409, { error: t('ui.agentBusy') })
         if (images.length > 0 && !connVision(getConnection(chat.connectionId))) return json(res, 400, { error: t('ui.noVision') })
+        if (!Array.isArray(chat.queue)) chat.queue = []
+        if (busy) {
+          if (chat.queue.length >= QUEUE_LIMIT) return json(res, 409, { error: t('ui.agentBusy') })
+          const item = { id: randomUUID(), text: message, images, ts: Date.now() }
+          chat.queue.push(item)
+          persist()
+          broadcast('queue', { chatId: chat.id, items: chat.queue })
+          return json(res, 202, { ok: true, queued: true, id: item.id })
+        }
+        // не занято: ждущие сообщения + новое — один ход
+        const items = [...chat.queue, { id: randomUUID(), text: message, images, ts: Date.now() }]
+        if (chat.queue.length > 0) { chat.queue = []; broadcast('queue', { chatId: chat.id, items: [] }) }
         resetReviews(chat.id)
         beginSeries() // до занятия busy: итог прошлой серии встаёт в историю раньше сообщения владельца
         busy = true // занять сразу, до первого await
-        startTurn(images.length > 0
-          ? [{ type: 'text', text: message }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))]
-          : message)
+        startTurn(combineQueued(items))
         return json(res, 202, { ok: true })
+      }
+      case 'POST /api/queue/remove': {
+        const body = await readBody(req)
+        const idx = Array.isArray(chat.queue) ? chat.queue.findIndex((x) => x.id === body.id) : -1
+        if (idx < 0) return json(res, 404, { error: t('ui.noSuchRequest') })
+        chat.queue.splice(idx, 1)
+        persist()
+        broadcast('queue', { chatId: chat.id, items: chat.queue })
+        return json(res, 200, { ok: true })
+      }
+      case 'POST /api/queue/send': {
+        if (busy || !startQueuedTurn()) return json(res, 409, { error: t('ui.agentBusy') })
+        return json(res, 200, { ok: true })
       }
       case 'POST /api/approve': {
         const body = await readBody(req)
@@ -2750,7 +2818,7 @@ async function handle(req, res) {
       }
       case 'GET /api/chats': {
         updateStates()
-        const all = listChats()
+        const all = chatTree(listChats())
         const counts = countsFor(all.map((c) => c.id))
         return json(res, 200, { chats: all.map((c) => ({ ...c, state: chatStateOf(c.id), attention: attentionOf(c.id), counts: counts.get(c.id) })), currentId: chat.id })
       }
@@ -2762,7 +2830,8 @@ async function handle(req, res) {
         return json(res, 200, { ok: true })
       }
       case 'GET /api/chats/current': {
-        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', peerId: chat.peerId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), ctx: ctxPayload(chat), handoff: chat.handoff || null, local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
+        if (healChatHandoff(chat)) persist()
+        return json(res, 200, { ...chat, connectionId: chat.connectionId || '', peerId: chat.peerId || '', history, todo: Array.isArray(chat.todo) ? chat.todo : [], queue: Array.isArray(chat.queue) ? chat.queue : [], attention: chatLevel(), review: chat.review || null, reviewState: reviewPayload(), ctx: ctxPayload(chat), handoff: chat.handoff || null, local: getConnection(chat.connectionId)?.local === true, attentionBlock: attentionBlock(chat, process.cwd()) })
       }
       case 'POST /api/clear':
       case 'POST /api/chats/new': {
@@ -2817,9 +2886,17 @@ async function handle(req, res) {
         switchTo(fresh)
         const tpl = dict(currentLang())['handoff.firstMessage'] || dict(DEFAULT_LANG)['handoff.firstMessage'] || 'Continuation of the task from session «{oldTitle}» ({oldId}). Folder: {cwd}. Git branch: {branch}.\n\n{summary}\n\nNext step: {nextStep}'
         const first = handoffMessage({ template: tpl, oldTitle, oldId: old.id, summary: old.handoff.summary, nextStep: old.handoff.nextStep || '', branch, cwd })
+        try { saveChat({ ...fresh, history: [{ role: 'user', content: first }] }) } catch (err) { log('Не удалось сохранить новый чат: ' + (err?.message || err)) } // файл нового чата сразу на диске: перезапуск до конца хода его не теряет
         beginSeries()
         startTurn(first)
         return json(res, 200, { id: fresh.id, cwd })
+      }
+      case 'POST /api/chats/handoff/dismiss': {
+        const body = await readBody(req)
+        if (!body || body.id !== chat.id) return json(res, 404, { error: t('ui.chatNotFound') })
+        chat.handoff = null
+        persist()
+        return json(res, 200, { ok: true })
       }
       case 'POST /api/chats/delete': {
         const body = await readBody(req)
@@ -2899,7 +2976,11 @@ function windowProfileDir() {
 
 function openWindow(pathSuffix = '') {
   if (NO_WINDOW) return
-  const name = openAppWindow(URL_BASE + pathSuffix, windowProfileDir(), '1000,800')
+  const profDir = windowProfileDir()
+  const name = openAppWindow(URL_BASE + pathSuffix, profDir, '1000,800')
+  if (name !== 'default') {
+    tagAppWindows(profDir, { appId: 'LocalAgent.App', displayName: 'Local Agent' })
+  }
   log(`окно: браузер ${name}`)
 }
 
